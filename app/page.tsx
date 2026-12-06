@@ -108,7 +108,8 @@ async function compressPhotoForUpload(file: File): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       canvas.width = width;
       canvas.height = height;
-      context.clearRect(0, 0, width, height);
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
       context.drawImage(image, 0, 0, width, height);
       dataUrl = canvas.toDataURL("image/jpeg", quality);
 
@@ -116,11 +117,11 @@ async function compressPhotoForUpload(file: File): Promise<string> {
       if (dataUrl.length <= 3_200_000) break;
 
       quality = Math.max(0.58, quality - 0.08);
-      width = Math.max(720, Math.round(width * 0.88));
-      height = Math.max(720, Math.round(height * 0.88));
+      width = Math.max(1, Math.round(width * 0.88));
+      height = Math.max(1, Math.round(height * 0.88));
     }
 
-    if (!dataUrl || dataUrl.length > 3_600_000) {
+    if (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > 3_600_000) {
       throw new Error("Photo bahut badi hai. Thoda closer/cropped photo kheench kar try karo.");
     }
 
@@ -436,6 +437,9 @@ export default function Home() {
 
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [photoName, setPhotoName] = useState("");
+  const [photoPreparing, setPhotoPreparing] = useState(false);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null);
   const [pdfName, setPdfName] = useState("");
   const [practiceSeed, setPracticeSeed] = useState<{ question: string; answer: string } | null>(null);
@@ -788,7 +792,7 @@ export default function Home() {
   async function handlePhotoChange(file?: File) {
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
+    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif|bmp|heic|heif|avif)$/i.test(file.name)) {
       setError("Photo/image file upload karo.");
       return;
     }
@@ -799,7 +803,9 @@ export default function Home() {
     }
 
     setError("");
-    setNotice("Photo optimize ho rahi hai…");
+    setPhotoPreparing(true);
+    setPhotoDataUrl(null);
+    setPhotoName("");
 
     try {
       const optimized = await compressPhotoForUpload(file);
@@ -811,6 +817,8 @@ export default function Home() {
     } catch (err) {
       setNotice("");
       setError(err instanceof Error ? err.message : "Photo process nahi ho pai.");
+    } finally {
+      setPhotoPreparing(false);
     }
   }
 
@@ -1034,7 +1042,7 @@ export default function Home() {
   }
 
   function startGuidedTuition() {
-    if (loading) return;
+    if (loading || photoPreparing) return;
     const topic = tuitionTopic.trim();
     if (!topic) {
       setNotice("Tuition start karne ke liye chapter ya topic likho.");
@@ -1059,7 +1067,7 @@ export default function Home() {
     const pdfDataUrlForRequest = tuitionPrompt ? null : pdfDataUrl;
     const requestMode: StudyMode = tuitionPrompt ? "explain" : mode;
     const question = (tuitionPrompt ?? input).trim();
-    if ((!question && !photoDataUrlForRequest && !pdfDataUrlForRequest) || loading) return;
+    if ((!question && !photoDataUrlForRequest && !pdfDataUrlForRequest) || loading || photoPreparing) return;
 
     const userText =
       question ||
@@ -1376,15 +1384,27 @@ export default function Home() {
             </div>
           )}
 
+          {photoPreparing && <p role="status" aria-live="polite">{responseLanguageName === "Hindi" ? "फोटो तैयार हो रही है…" : "Preparing photo…"}</p>}
+          {photoDataUrl && <p role="status">{responseLanguageName === "Hindi" ? "फोटो तैयार है। हल पाने के लिए भेजें (➤)।" : "Photo ready. Tap Send (➤) to solve."}</p>}
           <div className="comingRow">
-            <label className="uploadLabel" htmlFor="photo-upload">📷 {composerUi.photoSolve}</label>
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={() => galleryInputRef.current?.click()}>🖼️ {responseLanguageName === "Hindi" ? "गैलरी / स्क्रीनशॉट" : "Photo Solve / Gallery"}</button>
             <input
+              ref={galleryInputRef}
               id="photo-upload"
+              className="fileInput"
+              type="file"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif"
+              onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void handlePhotoChange(file); }}
+            />
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={() => cameraInputRef.current?.click()}>📷 {responseLanguageName === "Hindi" ? "कैमरा" : "Camera"}</button>
+            <input
+              ref={cameraInputRef}
+              id="photo-camera"
               className="fileInput"
               type="file"
               accept="image/*"
               capture="environment"
-              onChange={(e) => handlePhotoChange(e.target.files?.[0])}
+              onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void handlePhotoChange(file); }}
             />
             <label className="uploadLabel" htmlFor="pdf-upload">📄 {composerUi.askPdf}</label>
 
@@ -1394,7 +1414,8 @@ export default function Home() {
               className="fileInput"
               type="file"
               accept=".pdf,application/pdf,*/*"
-              onChange={async (e) => { const file = e.target.files?.[0]; await handlePdfChange(file); e.currentTarget.value = ""; }}
+              disabled={loading || photoPreparing}
+              onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void handlePdfChange(file); }}
             />
             {user ? <span>☁️ {composerUi.historyOn}</span> : <span>👤 {composerUi.guestMode}</span>}
           </div>
@@ -1406,7 +1427,7 @@ export default function Home() {
               placeholder={placeholder}
               rows={2}
             />
-            <button type="submit" disabled={loading || (!input.trim() && !photoDataUrl && !pdfDataUrl)}>
+            <button type="submit" disabled={loading || photoPreparing || (!input.trim() && !photoDataUrl && !pdfDataUrl)}>
               {loading ? "…" : "➤"}
             </button>
           </div>
@@ -1649,7 +1670,7 @@ export default function Home() {
           <label className="tuitionTopicField"><span>{tuitionCopy.topic}</span><input id="tuition-topic" value={tuitionTopic} onChange={(e) => setTuitionTopic(e.target.value)} placeholder={tuitionCopy.example} /></label>
           <label><span>{tuitionCopy.duration}</span><select value={tuitionMinutes} onChange={(e) => setTuitionMinutes(Number(e.target.value))}>{[20, 30, 45, 60].map((minutes) => (<option key={minutes} value={minutes}>{minutes} min</option>))}</select></label>
         </div>
-        <button type="button" disabled={loading} onClick={startGuidedTuition}>{loading ? (isEnglish ? "Starting…" : "…") : tuitionCopy.start}</button>
+        <button type="button" disabled={loading || photoPreparing} onClick={startGuidedTuition}>{loading ? (isEnglish ? "Starting…" : "…") : tuitionCopy.start}</button>
         <div className="tuitionFlow" aria-label="Tuition lesson flow">{tuitionCopy.steps.map((step) => <strong key={step}>{step}</strong>)}</div>
         <small>{tuitionCopy.foot}</small>
       </section>
