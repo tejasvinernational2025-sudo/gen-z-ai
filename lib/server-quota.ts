@@ -30,6 +30,12 @@ const SUPABASE_PUBLISHABLE_KEY =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   "sb_publishable_94rVXwzqw-HIFsO_kRKG1g_rDaxw6zm";
 
+function guestVisitorHash(req: NextRequest, serviceKey: string) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+  const agent = req.headers.get("user-agent") || "unknown";
+  return createHmac("sha256", serviceKey).update(ip + "|" + agent).digest("hex");
+}
+
 export async function consumePersistentQuota(
   req: NextRequest,
   feature: QuotaFeature
@@ -39,9 +45,7 @@ export async function consumePersistentQuota(
   if (!authorization?.startsWith("Bearer ")) {
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!serviceKey) throw new Error("Guest quota configuration unavailable");
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
-    const agent = req.headers.get("user-agent") || "unknown";
-    const visitorHash = createHmac("sha256", serviceKey).update(ip + "|" + agent).digest("hex");
+    const visitorHash = guestVisitorHash(req, serviceKey);
     const guestResponse = await fetch(SUPABASE_URL + "/rest/v1/rpc/consume_genz_guest_quota", {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: serviceKey, Authorization: "Bearer " + serviceKey },
@@ -157,9 +161,23 @@ export async function getPersistentQuotaStatus(
   return data;
 }
 
-// Read-only preflight for signed-in students; the final atomic consume remains
-// authoritative and prevents simultaneous requests exceeding the daily limit.
+// Read-only preflight for every student. The final atomic consume remains
+// authoritative; the preflight avoids unnecessary provider calls at exhausted quota.
 export async function precheckPersistentQuota(req: NextRequest, feature: QuotaFeature): Promise<QuotaResult | null> {
+  if (!req.headers.get("authorization")?.startsWith("Bearer ")) {
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!serviceKey) throw new Error("Guest quota configuration unavailable");
+    const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/get_genz_guest_quota_status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+      body: JSON.stringify({p_visitor_hash: guestVisitorHash(req, serviceKey), p_feature: feature}),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Guest quota status check failed (" + response.status + ")");
+    const data = await response.json();
+    if (typeof data?.allowed !== "boolean" || !Number.isInteger(data.used) || !Number.isInteger(data.limit) || !Number.isInteger(data.remaining) || typeof data.resets_at !== "string") throw new Error("Guest quota status response invalid");
+    return {allowed:data.allowed, plan:"free", feature, used:data.used, limit:data.limit, remaining:data.remaining, resets_at:data.resets_at};
+  }
   const status = await getPersistentQuotaStatus(req);
   if (!status) return null;
   const bucket = status[feature];
