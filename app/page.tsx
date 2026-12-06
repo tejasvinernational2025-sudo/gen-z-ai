@@ -1047,30 +1047,30 @@ export default function Home() {
     setPdfDataUrl(null);
     setPdfName("");
     setMode("explain");
-    setInput(lessonPrompt);
-    setNotice("🎓 Guided tuition class start ho rahi hai…");
-    window.setTimeout(() => {
-      const composer = document.getElementById("chat-composer");
-      composer?.scrollIntoView({ behavior: "smooth", block: "center" });
-      if (composer instanceof HTMLFormElement) composer.requestSubmit();
-    }, 150);
+    void sendMessage(undefined, lessonPrompt);
+    window.requestAnimationFrame(() => {
+      document.getElementById("study-workspace")?.scrollIntoView({ behavior: "auto", block: "start" });
+    });
   }
 
-  async function sendMessage(e: FormEvent) {
-    e.preventDefault();
-    const question = input.trim();
-    if ((!question && !photoDataUrl && !pdfDataUrl) || loading) return;
+  async function sendMessage(e?: FormEvent, tuitionPrompt?: string) {
+    e?.preventDefault();
+    const photoDataUrlForRequest = tuitionPrompt ? null : photoDataUrl;
+    const pdfDataUrlForRequest = tuitionPrompt ? null : pdfDataUrl;
+    const requestMode: StudyMode = tuitionPrompt ? "explain" : mode;
+    const question = (tuitionPrompt ?? input).trim();
+    if ((!question && !photoDataUrlForRequest && !pdfDataUrlForRequest) || loading) return;
 
     const userText =
       question ||
-      (pdfDataUrl
+      (pdfDataUrlForRequest
         ? "Is PDF ko student ke liye summarize karo aur important revision points do."
         : "Read the question in this image and solve it step by step in the selected study language.");
 
-    const isGuidedTuitionPrompt = !pdfDataUrl && !photoDataUrl && userText.startsWith("Act as my personal tuition teacher for ");
-    const visibleText = pdfDataUrl
+    const isGuidedTuitionPrompt = !pdfDataUrlForRequest && !photoDataUrlForRequest && userText.startsWith("Act as my personal tuition teacher for ");
+    const visibleText = pdfDataUrlForRequest
       ? `📄 ${userText}`
-      : photoDataUrl
+      : photoDataUrlForRequest
         ? `📷 ${userText}`
         : isGuidedTuitionPrompt
           ? `🎓 ${tuitionSubject} · ${tuitionTopic.trim()} · Guided tuition`
@@ -1084,17 +1084,17 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const endpoint = pdfDataUrl
+      const endpoint = pdfDataUrlForRequest
         ? "/api/pdf-study"
-        : photoDataUrl
+        : photoDataUrlForRequest
           ? "/api/photo-solve"
           : "/api/chat";
 
-      const requestBody = pdfDataUrl
-        ? { pdfDataUrl, prompt: userText, language, mode, studentContext: effectiveStudentContext }
-        : photoDataUrl
-          ? { imageDataUrl: photoDataUrl, prompt: userText, language, mode, studentContext: effectiveStudentContext, sourceId: activeSourceId || undefined }
-          : { messages: nextMessages.map((message) => ({ role: message.role, content: message.apiContent || message.content })), language, mode, studentContext: effectiveStudentContext, sourceId: activeSourceId || undefined };
+      const requestBody = pdfDataUrlForRequest
+        ? { pdfDataUrl: pdfDataUrlForRequest, prompt: userText, language, mode: requestMode, studentContext: effectiveStudentContext }
+        : photoDataUrlForRequest
+          ? { imageDataUrl: photoDataUrlForRequest, prompt: userText, language, mode: requestMode, studentContext: effectiveStudentContext, sourceId: activeSourceId || undefined }
+          : { messages: nextMessages.map((message) => ({ role: message.role, content: message.apiContent || message.content })), language, mode: requestMode, studentContext: effectiveStudentContext, sourceId: activeSourceId || undefined };
 
       const accessToken = user ? await getAccessToken() : null;
 
@@ -1154,7 +1154,7 @@ export default function Home() {
         setMessages((current) => [...current, assistantMessage]);
       }
 
-      if (!user && finalReply.trim()) { setGuestAnswered(true); recordGuestUsage(endpoint === "/api/photo-solve" ? "photo" : pdfDataUrl ? "pdf" : "chat"); }
+      if (!user && finalReply.trim()) { setGuestAnswered(true); recordGuestUsage(endpoint === "/api/photo-solve" ? "photo" : pdfDataUrlForRequest ? "pdf" : "chat"); }
 
       if (endpoint === "/api/photo-solve" && finalReply.trim()) {
         setPracticeSeed({ question: userText, answer: finalReply });
@@ -1168,7 +1168,7 @@ export default function Home() {
           const id = await saveTurn({
             userId: user.id,
             conversationId,
-            mode,
+            mode: requestMode,
             language,
             studentContext: effectiveStudentContext,
             userText: visibleText,
@@ -1180,7 +1180,7 @@ export default function Home() {
           void trackLearningTurn({
             userText: visibleText,
             assistantText: finalReply,
-            mode,
+            mode: requestMode,
             studentContext: effectiveStudentContext,
           })
             .then(() => window.dispatchEvent(new Event("genz-learning-updated")))
@@ -1340,7 +1340,7 @@ export default function Home() {
           <div ref={messagesEndRef} className="messagesEnd" aria-hidden="true" />
         </div>
 
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error}</div>}
 
         {practiceSeed && (
           <AdaptivePracticeCard
@@ -1649,7 +1649,7 @@ export default function Home() {
           <label className="tuitionTopicField"><span>{tuitionCopy.topic}</span><input id="tuition-topic" value={tuitionTopic} onChange={(e) => setTuitionTopic(e.target.value)} placeholder={tuitionCopy.example} /></label>
           <label><span>{tuitionCopy.duration}</span><select value={tuitionMinutes} onChange={(e) => setTuitionMinutes(Number(e.target.value))}>{[20, 30, 45, 60].map((minutes) => (<option key={minutes} value={minutes}>{minutes} min</option>))}</select></label>
         </div>
-        <button type="button" onClick={startGuidedTuition}>{tuitionCopy.start}</button>
+        <button type="button" disabled={loading} onClick={startGuidedTuition}>{loading ? (isEnglish ? "Starting…" : "…") : tuitionCopy.start}</button>
         <div className="tuitionFlow" aria-label="Tuition lesson flow">{tuitionCopy.steps.map((step) => <strong key={step}>{step}</strong>)}</div>
         <small>{tuitionCopy.foot}</small>
       </section>
