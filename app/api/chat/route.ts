@@ -7,6 +7,7 @@ import { getLearningPromptContext } from "@/lib/learning-server";
 import { getGroundingContext } from "@/lib/source-grounding";
 import {
   consumePersistentQuota,
+  precheckPersistentQuota,
   quotaExceededMessage,
   quotaHeaders,
 } from "@/lib/server-quota";
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
     // the student's question or grounded worksheet. This supplements (not replaces)
     // the model's reasoning and never claims to verify more complex expressions.
     const arithmeticSource = `${latestQuestion}\n${groundingContext}`.slice(0, 16000);
-    const subtractionMatches = [...arithmeticSource.matchAll(/(?<![\\d.])(-?\\d{1,6}(?:\\.\\d{1,4})?)\\s*[−–-]\\s*(-?\\d{1,6}(?:\\.\\d{1,4})?)/g)].slice(0, 12);
+    const subtractionMatches = [...arithmeticSource.matchAll(/(?<![\d.])(-?\d{1,6}(?:\.\d{1,4})?)\s*[−–-]\s*(-?\d{1,6}(?:\.\d{1,4})?)/g)].slice(0, 12);
     const exactArithmetic = subtractionMatches.map(match => {
       const left = Number(match[1]);
       const right = Number(match[2]);
@@ -133,9 +134,9 @@ export async function POST(req: NextRequest) {
       groundingContext,
       arithmeticInstruction,
     ].filter(Boolean).join("\n\n");
-    const aiMessages = studentContext.includes(" | ") ? messages.slice(-1) : messages;
+    const aiMessages = messages;
 
-    const quota = await consumePersistentQuota(req, "chat");
+    const quota = await precheckPersistentQuota(req, "chat");
     if (quota && !quota.allowed) {
       return NextResponse.json(
         { error: quotaExceededMessage(quota) },
@@ -143,99 +144,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Stream Groq text replies so the student sees the answer immediately.
-    if (process.env.GROQ_API_KEY) {
-      const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
-      const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "system", content: system }, ...aiMessages],
-          max_completion_tokens: 900,
-          temperature: 0.4,
-          stream: true,
-        }),
-      });
-
-      if (!groqResponse.ok || !groqResponse.body) {
-        const detail = await groqResponse.text();
-        return NextResponse.json(
-          { error: `Groq error (${groqResponse.status}): ${detail.slice(0, 300)}` },
-          { status: groqResponse.status || 500 }
-        );
-      }
-
-      const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-
-      const stream = new ReadableStream({
-        async start(controller) {
-          const reader = groqResponse.body!.getReader();
-          let buffer = "";
-
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-
-              buffer += decoder.decode(value, { stream: true });
-              const lines = buffer.split("\n");
-              buffer = lines.pop() || "";
-
-              for (const rawLine of lines) {
-                const line = rawLine.trim();
-                if (!line.startsWith("data:")) continue;
-
-                const payload = line.slice(5).trim();
-                if (!payload || payload === "[DONE]") continue;
-
-                try {
-                  const event = JSON.parse(payload);
-                  const token = event?.choices?.[0]?.delta?.content;
-                  if (typeof token === "string" && token) {
-                    controller.enqueue(encoder.encode(token));
-                  }
-                } catch {
-                  // Ignore malformed SSE fragments and continue streaming.
-                }
-              }
-            }
-
-            controller.close();
-          } catch (error) {
-            controller.error(error);
-          } finally {
-            reader.releaseLock();
-          }
-        },
-      });
-
-      return new Response(stream, {
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          "X-Accel-Buffering": "no",
-          "X-AI-Provider": "groq",
-          "X-AI-Model": model,
-          "X-GenZ-Stream": "1",
-          ...quotaHeaders(quota),
-        },
-      });
-    }
-
+    // Buffer the complete provider response before charging the student.
     const result = await callAI(system, aiMessages);
-
+    if (!result.text?.trim()) throw new Error("AI returned an empty answer. Please retry.");
+    const charged = await consumePersistentQuota(req, "chat");
+    if (charged && !charged.allowed) {
+      return NextResponse.json({ error: quotaExceededMessage(charged) }, { status: 429, headers: quotaHeaders(charged) });
+    }
     return NextResponse.json(
-      {
-        reply: result.text,
-        provider: result.provider,
-        model: result.model,
-      },
-      { headers: quotaHeaders(quota) }
+      { reply: result.text, provider: result.provider, model: result.model },
+      { headers: quotaHeaders(charged) }
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
