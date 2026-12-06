@@ -148,8 +148,27 @@ async function readApiJson(response: Response) {
   }
 }
 
+// Convert common model-generated LaTeX into readable, mobile-friendly math.
+function normalizeMath(text: string) {
+  let clean = text;
+  const symbols: Record<string, string> = { times: "×", cdot: "·", div: "÷", pm: "±", leq: "≤", geq: "≥", neq: "≠", approx: "≈", pi: "π", theta: "θ", alpha: "α", beta: "β", infty: "∞", rightarrow: "→" };
+  clean = clean.replace(/\\(?:\(|\)|\[|\])/g, "").replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$/g, (_match, block, inline) => block ?? inline);
+  clean = clean.replace(/\\(?:left|right)\b/g, "").replace(/\\(?:,|;|!|quad\b|qquad\b)/g, " ");
+  for (let i = 0; i < 8; i++) {
+    const previous = clean;
+    clean = clean.replace(/\\(?:dfrac|tfrac|frac)\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_m, top, bottom) => {
+      const group = (v: string) => /^[\w.−+-]+$/.test(v.trim()) && !/[+-]/.test(v.trim().slice(1)) ? v.trim() : "(" + v.trim() + ")";
+      return group(top) + "/" + group(bottom);
+    }).replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)").replace(/\\(?:text|mathrm|mathbf)\s*\{([^{}]*)\}/g, "$1");
+    if (clean === previous) break;
+  }
+  clean = clean.replace(/\\([a-zA-Z]+)\b/g, (match, name) => symbols[name] ?? match);
+  const superscripts: Record<string, string> = {"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","-":"⁻","+":"⁺"};
+  return clean.replace(/\^\{([0-9+-]+)\}|\^([0-9])/g, (_m, group, digit) => [...(group ?? digit)].map(c => superscripts[c]).join(""));
+}
+
 function renderInlineMarkdown(text: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts = normalizeMath(text).split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, index) =>
     part.startsWith("**") && part.endsWith("**")
       ? <strong key={index}>{part.slice(2, -2)}</strong>
@@ -1015,6 +1034,7 @@ export default function Home() {
   }
 
   function startGuidedTuition() {
+    if (loading) return;
     const topic = tuitionTopic.trim();
     if (!topic) {
       setNotice("Tuition start karne ke liye chapter ya topic likho.");
@@ -1022,6 +1042,10 @@ export default function Home() {
       return;
     }
     const lessonPrompt = "Act as my personal tuition teacher for " + tuitionSubject + ": " + topic + ". Run a " + tuitionMinutes + "-minute guided lesson for my current class/board context. Teach only one small concept at a time in " + responseLanguageName + ". Start with a very simple explanation and one relatable example, then ask exactly ONE understanding-check question and STOP so I can answer. If I answer incorrectly, explain it again more simply before continuing. After the lesson, give short practice, a mini-test, and clearly identify what I should revise next. Do not dump the full lesson at once.";
+    setPhotoDataUrl(null);
+    setPhotoName("");
+    setPdfDataUrl(null);
+    setPdfName("");
     setMode("explain");
     setInput(lessonPrompt);
     setNotice("🎓 Guided tuition class start ho rahi hai…");
@@ -1041,7 +1065,7 @@ export default function Home() {
       question ||
       (pdfDataUrl
         ? "Is PDF ko student ke liye summarize karo aur important revision points do."
-        : "Is photo me jo study question hai use step-by-step solve karo.");
+        : "Read the question in this image and solve it step by step in the selected study language.");
 
     const isGuidedTuitionPrompt = !pdfDataUrl && !photoDataUrl && userText.startsWith("Act as my personal tuition teacher for ");
     const visibleText = pdfDataUrl
@@ -1124,6 +1148,7 @@ export default function Home() {
         const data = await readApiJson(response);
         if (!response.ok) throw new Error(data?.error || "AI response failed");
 
+        if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("AI returned an empty answer. Please retry.");
         finalReply = data.reply;
         const assistantMessage: Message = { role: "assistant", content: finalReply };
         setMessages((current) => [...current, assistantMessage]);
@@ -1165,6 +1190,8 @@ export default function Home() {
         }
       }
     } catch (err) {
+      setMessages(messages);
+      setInput(question);
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       if (user) {
@@ -1326,7 +1353,7 @@ export default function Home() {
           />
         )}
 
-        <form className="composer" onSubmit={sendMessage}>
+        <form id="chat-composer" className="composer" onSubmit={sendMessage}>
           {photoDataUrl && (
             <div className="photoPreview">
               <img src={photoDataUrl} alt={composerUi.studyImage} />

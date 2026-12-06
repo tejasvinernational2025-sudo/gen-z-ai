@@ -7,6 +7,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { getLearningPromptContext } from "@/lib/learning-server";
 import {
   consumePersistentQuota,
+  precheckPersistentQuota,
   quotaExceededMessage,
   quotaHeaders,
 } from "@/lib/server-quota";
@@ -415,12 +416,19 @@ export async function POST(req: NextRequest) {
     const learningContext = await getLearningPromptContext(req);
     const system = buildSystemPrompt(language, mode, studentContext, learningContext);
 
-    const quota = await consumePersistentQuota(req, "pdf");
+    const quota = await precheckPersistentQuota(req, "pdf");
     if (quota && !quota.allowed) {
       return NextResponse.json(
         { error: quotaExceededMessage(quota) },
         { status: 429, headers: quotaHeaders(quota) }
       );
+    }
+
+    async function finish(result: { reply: string; provider: string; model: string; directPdf: boolean; structured: boolean }) {
+      if (!result.reply?.trim()) throw new Error("AI returned an empty answer. Please retry.");
+      const charged = await consumePersistentQuota(req, "pdf");
+      if (charged && !charged.allowed) return NextResponse.json({ error: quotaExceededMessage(charged) }, { status: 429, headers: quotaHeaders(charged) });
+      return NextResponse.json(result, { headers: quotaHeaders(charged) });
     }
 
     const contract = requestedCount
@@ -443,16 +451,13 @@ export async function POST(req: NextRequest) {
           });
 
           if (groq) {
-            return NextResponse.json(
-              {
+            return await finish({
                 reply: groq.reply,
                 provider: groq.provider,
                 model: groq.model,
                 directPdf: false,
                 structured: Boolean(requestedCount),
-              },
-              { headers: quotaHeaders(quota) }
-            );
+              });
           }
         }
       } catch (groqError) {
@@ -469,16 +474,13 @@ export async function POST(req: NextRequest) {
       prompt: modelPrompt,
     });
 
-    return NextResponse.json(
-      {
+    return await finish({
         reply: result.reply,
         provider: result.provider,
         model: result.model,
         directPdf: true,
         structured: Boolean(requestedCount),
-      },
-      { headers: quotaHeaders(quota) }
-    );
+      });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -156,3 +156,12 @@ export async function getPersistentQuotaStatus(
 
   return data;
 }
+
+// Read-only preflight for signed-in students; the final atomic consume remains
+// authoritative and prevents simultaneous requests exceeding the daily limit.
+export async function precheckPersistentQuota(req: NextRequest, feature: QuotaFeature): Promise<QuotaResult | null> {
+  const status = await getPersistentQuotaStatus(req);
+  if (!status) return null;
+  const bucket = status[feature];
+  return { ...bucket, feature, plan: status.plan, resets_at: status.resets_at, allowed: bucket.remaining > 0 };
+}

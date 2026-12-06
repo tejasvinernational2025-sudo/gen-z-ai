@@ -6,6 +6,7 @@ import { getLearningPromptContext } from "@/lib/learning-server";
 import { getGroundingContext } from "@/lib/source-grounding";
 import {
   consumePersistentQuota,
+  precheckPersistentQuota,
   quotaExceededMessage,
   quotaHeaders,
 } from "@/lib/server-quota";
@@ -280,7 +281,7 @@ export async function POST(req: NextRequest) {
 
     const prompt =
       rawPrompt ||
-      "Is image me jo study question hai use samjho aur step-by-step solve karo.";
+      "Read the question in the image and solve it step by step.";
 
     const language =
       typeof body.language === "string" && body.language.trim()
@@ -295,12 +296,17 @@ export async function POST(req: NextRequest) {
 
     const learningContext = await getLearningPromptContext(req);
     const groundingContext = await getGroundingContext(req, body.sourceId, prompt);
+    const selectedLanguage = language.split("—").pop()?.trim() || "English";
+    const outputLanguage = selectedLanguage === "Hinglish" ? "natural Hinglish in Latin script" : selectedLanguage === "English" ? "English" : selectedLanguage + " in its native script";
+    const languageInstruction = "PHOTO SOLVE OUTPUT LANGUAGE: Write the entire solution in " + outputLanguage + ". Translate headings, explanations, and the final answer accordingly. The language of the image or the default question is not the answer language. If Hindi is selected, use Devanagari, not Roman Hindi or Hinglish. Preserve mathematical symbols and original question meaning.";
     const system = [
       buildSystemPrompt(language, mode, studentContext, learningContext),
       groundingContext,
+      languageInstruction,
     ].filter(Boolean).join("\n\n");
+    const modelPrompt = prompt + "\n\n" + languageInstruction;
 
-    const quota = await consumePersistentQuota(req, "photo");
+    const quota = await precheckPersistentQuota(req, "photo");
     if (quota && !quota.allowed) {
       return NextResponse.json(
         { error: quotaExceededMessage(quota) },
@@ -308,13 +314,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    async function finish(result: { reply: string; provider: string; model: string }) {
+      if (typeof result.reply !== "string" || !result.reply.trim()) throw new Error("AI returned an empty answer. Please retry.");
+      const charged = await consumePersistentQuota(req, "photo");
+      if (charged && !charged.allowed) return NextResponse.json({ error: quotaExceededMessage(charged) }, { status: 429, headers: quotaHeaders(charged) });
+      return NextResponse.json(result, { headers: quotaHeaders(charged) });
+    }
+
     if (process.env.GROQ_API_KEY) {
       const groq = await solveWithGroqVision({
         system,
-        prompt,
+        prompt: modelPrompt,
         imageDataUrl: body.imageDataUrl,
       });
-      if (groq) return NextResponse.json(groq, { headers: quotaHeaders(quota) });
+      if (groq) return await finish(groq);
     }
 
     const configured = process.env.GENZ_AI_PROVIDER?.toLowerCase();
@@ -322,29 +335,29 @@ export async function POST(req: NextRequest) {
     if (configured === "gemini" || (!configured && process.env.GEMINI_API_KEY)) {
       const result = await solveWithGemini({
         system,
-        prompt,
+        prompt: modelPrompt,
         mime: parsedImage.mime,
         base64: parsedImage.base64,
       });
-      if (result) return NextResponse.json(result, { headers: quotaHeaders(quota) });
+      if (result) return await finish(result);
     }
 
     const deepseek = await solveWithDeepSeek({
       system,
-      prompt,
+      prompt: modelPrompt,
       imageDataUrl: body.imageDataUrl,
     });
 
-    if (deepseek) return NextResponse.json(deepseek, { headers: quotaHeaders(quota) });
+    if (deepseek) return await finish(deepseek);
 
     const gemini = await solveWithGemini({
       system,
-      prompt,
+      prompt: modelPrompt,
       mime: parsedImage.mime,
       base64: parsedImage.base64,
     });
 
-    if (gemini) return NextResponse.json(gemini, { headers: quotaHeaders(quota) });
+    if (gemini) return await finish(gemini);
 
     return NextResponse.json(
       { error: "Photo Solve ke liye Groq, Gemini ya DeepSeek API key configure karo." },

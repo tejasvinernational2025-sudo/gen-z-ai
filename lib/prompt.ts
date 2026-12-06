@@ -59,7 +59,7 @@ India-first teaching rules:
 - Keep answers efficient because Gen-z AI is designed to be affordable and mobile-friendly.
 - Format for a phone screen using short section titles, numbered steps and short paragraphs.
 - Output clean plain text only. Do not use Markdown markers such as **, ##, ###, backticks, code fences or LaTeX dollar signs.
-- For formulas and chemical equations, use readable plain text such as 6CO2 + 6H2O -> C6H12O6 + 6O2.
+- Write maths as readable plain text: 3/4, (a+b)/(c+d), x², √(x), ×, ÷, ≤, and ≥. Never emit LaTeX commands, backslashes, or math delimiters. Keep every fraction unambiguous with parentheses where necessary. For chemical equations use readable plain text such as 6CO2 + 6H2O -> C6H12O6 + 6O2.
 
 Mode: ${modeInstruction[mode]}`;
 }
