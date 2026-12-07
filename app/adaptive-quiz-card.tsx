@@ -13,6 +13,7 @@ type QuizQuestion = {
   correctIndex: number;
   explanation: string;
   difficulty: Difficulty;
+  subtopic?: string;
 };
 
 type QuizPack = {
@@ -50,6 +51,8 @@ type Props = {
   sourceId: string;
   schoolClass: string;
   medium: string;
+  chapterTest?: boolean;
+  onQuotaUsed?: () => void;
 };
 
 async function parseJson(response: Response) {
@@ -137,7 +140,7 @@ const UPSC_TOPICS: Record<string, Record<string, string[]>> = {
   }
 };
 
-export default function AdaptiveQuizCard({ signedIn, language, studentContext, sourceId, schoolClass, medium }: Props) {
+export default function AdaptiveQuizCard({ signedIn, language, studentContext, sourceId, schoolClass, medium, chapterTest = false, onQuotaUsed }: Props) {
   const [topic, setTopic] = useState("");
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -159,9 +162,12 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
   const [error, setError] = useState("");
   const [performance, setPerformance] = useState<Performance | null>(null);
   const [correctCount, setCorrectCount] = useState(0);
+  const [review, setReview] = useState<Record<number, boolean>>({});
+  const [finished, setFinished] = useState(false);
+  const hindi = /hindi|हिन्दी|हिंदी/i.test(language);
   const [setNumber, setSetNumber] = useState(0);
   // Keep the in-progress quiz on this device when Android reloads the page after a call.
-  const quizStorageKey = "genz-adaptive-quiz-v1";
+  const quizStorageKey = chapterTest ? "genz-chapter-quiz-v1" : "genz-adaptive-quiz-v1";
   const [restored, setRestored] = useState(false);
   const [restoreKey, setRestoreKey] = useState("");
   const currentRestoreKey = `${schoolClass}:${studentContext}:${language}:${medium}`;
@@ -179,6 +185,8 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
           setSelected(typeof saved.selected === "number" ? saved.selected : null);
           setResult(saved.result || null);
           setCorrectCount(Number(saved.correctCount) || 0);
+          setReview(saved.review || {});
+          setFinished(Boolean(saved.finished));
           setSetNumber(Number(saved.setNumber) || 0);
         }
       }
@@ -190,10 +198,10 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
     if (!restored || restoreKey !== currentRestoreKey) return;
     try {
       if (pack) localStorage.setItem(quizStorageKey, JSON.stringify({
-        schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber
+        schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished
       }));
     } catch { /* storage may be disabled */ }
-  }, [restored, restoreKey, currentRestoreKey, schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber]);
+  }, [restored, restoreKey, currentRestoreKey, schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished]);
   const ui = getQuizUiText(studentContext, language);
   const examTopics = UPSC_TOPICS[studentContext];
   const classTopics = examTopics || CLASS_TOPICS[schoolClass];
@@ -248,7 +256,8 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
         subject: selectedSubject,
         studentContext,
         schoolClass,
-        language: /hindi/i.test(medium) ? "Hindi" : language,
+        language: chapterTest ? language : /hindi/i.test(medium) ? "Hindi" : language,
+        chapterTest,
         setNumber: requestedSetNumber ?? setNumber,
         sourceId: sourceId || undefined,
         difficulty: nextDifficulty,
@@ -260,7 +269,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
         body: payload,
       });
 
-      if (response.status === 429 || response.status >= 500) {
+      if (!chapterTest && response.status >= 500) {
         await new Promise((resolve) => setTimeout(resolve, 450));
         response = await fetch("/api/practice", {
           method: "POST",
@@ -270,7 +279,11 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       }
 
       const data = await parseJson(response);
+      if (chapterTest && (!Array.isArray(data.questions) || data.questions.length !== 10)) throw new Error("Complete chapter test unavailable.");
       setPack(data as QuizPack);
+      setReview({});
+      setFinished(false);
+      if (chapterTest) onQuotaUsed?.();
       setIndex(0);
       setSelected(null);
       setResult(null);
@@ -286,7 +299,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
   const question = pack?.questions?.[index] || null;
 
   async function checkAnswer() {
-    if (!pack || !question || selected === null) return;
+    if (!pack || !question || selected === null || result || busy) return;
 
     setBusy("grade");
     setError("");
@@ -294,6 +307,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
     // Guest quizzes do not save attempts; grade instantly using the generated answer key.
     if (!signedIn) {
       const correct = selected === question.correctIndex;
+      setReview(previous => ({...previous,[index]:correct}));
       setResult({
         correct,
         feedback: correct ? "✅" : `✓ ${question.options[question.correctIndex]}`,
@@ -315,7 +329,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
         body: JSON.stringify({
           action: "grade_quiz",
           subject: pack.subject,
-          topic: pack.topic,
+          topic: chapterTest && question.subtopic ? `${pack.topic} · ${question.subtopic}` : pack.topic,
           question: question.question,
           options: question.options,
           selectedIndex: selected,
@@ -328,6 +342,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       });
       const data = await parseJson(response);
       setResult(data);
+      setReview(previous => ({...previous,[index]:Boolean(data.correct)}));
       if (data.correct) setCorrectCount((value) => value + 1);
       if (signedIn) {
         window.dispatchEvent(new Event("genz-learning-updated"));
@@ -349,6 +364,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       return;
     }
 
+    if (chapterTest) { setFinished(true); return; }
     const next = result?.nextDifficulty as Difficulty | undefined;
     void generateQuiz(next, setNumber);
   }
@@ -363,8 +379,8 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       <div className="adaptiveQuizHead">
         <div>
           <span>{ui.eyebrow}</span>
-          <h4>🎯 {ui.title}</h4>
-          <p>{ui.description}</p>
+          <h4>🎯 {chapterTest ? (hindi ? "10 सवालों का अध्याय टेस्ट" : "10-question Chapter Mock Test") : ui.title}</h4>
+          <p>{chapterTest ? (hindi ? "अध्याय चुनें, टेस्ट दें और जिन अवधारणाओं में गलती हुई उन्हें दोहराएँ। एक टेस्ट बनाने पर एक चैट क्रेडिट।" : "Choose a chapter, take the test, and identify concepts to revise. One Chat credit per generated test.") : ui.description}</p>
         </div>
         {pack && <em>{ui.level[pack.adaptiveDifficulty]}</em>}
       </div>
@@ -391,13 +407,13 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
             placeholder={/hindi/i.test(language) || /hindi/i.test(medium) ? "या अपना अध्याय लिखें" : "Or type your own topic (optional)"}
             maxLength={140}
           />
-          <button type="button" onClick={() => void generateQuiz()} disabled={busy === "generate"}>
-            {busy === "generate" ? ui.generating : pack ? (/hindi/i.test(language) || /hindi/i.test(medium) ? "नया क्विज़ शुरू करें" : "Start a new quiz") : ui.start}
+          <button type="button" onClick={() => void generateQuiz()} disabled={Boolean(busy) || (chapterTest && !restored)}>
+            {busy === "generate" ? ui.generating : chapterTest ? (hindi ? "10 सवालों का टेस्ट शुरू करें" : "Start 10-question test") : pack ? (/hindi/i.test(language) || /hindi/i.test(medium) ? "नया क्विज़ शुरू करें" : "Start a new quiz") : ui.start}
           </button>
         </div>
 
 
-      {question && pack && (
+      {question && pack && !finished && (
         <div className="quizQuestionCard">
           <div className="quizMeta">
             <strong>{progressText}</strong>
@@ -423,7 +439,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
                   key={optionIndex}
                   className={className}
                   onClick={() => !result && setSelected(optionIndex)}
-                  disabled={Boolean(result)}
+                  disabled={Boolean(result) || Boolean(busy)}
                 >
                   <span>{String.fromCharCode(65 + optionIndex)}</span>
                   {option}
@@ -437,7 +453,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
               type="button"
               className="quizCheck"
               onClick={checkAnswer}
-              disabled={selected === null || busy === "grade"}
+              disabled={selected === null || Boolean(busy)}
             >
               {busy === "grade" ? ui.checking : ui.check}
             </button>
@@ -447,13 +463,22 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
               <p>{result.feedback}</p>
               {result.explanation && <small>{result.explanation}</small>}
               <button type="button" onClick={nextQuestion}>
-                {index < pack.questions.length - 1 ? ui.nextQuestion : ui.nextSet}
+                {index < pack.questions.length - 1 ? ui.nextQuestion : chapterTest ? (hindi ? "परिणाम देखें" : "View test result") : ui.nextSet}
               </button>
             </div>
           )}
         </div>
       )}
 
+      {chapterTest && finished && pack && <div className="quizQuestionCard" aria-live="polite">
+        <h3>{hindi ? "टेस्ट का परिणाम" : "Chapter test result"}</h3>
+        <h2>{correctCount}/{pack.questions.length} · {Math.round(correctCount / pack.questions.length * 100)}%</h2>
+        <p>{hindi ? "अध्याय" : "Chapter"}: {pack.topic}</p>
+        <strong>{hindi ? "दोहराने योग्य अवधारणाएँ" : "Concepts to revise"}</strong>
+        {Object.values(review).includes(false) ? <ul>{Array.from(new Set(pack.questions.filter((q,i)=>review[i] === false).map(q=>q.subtopic || pack.topic))).map(t=><li key={t}>{t}</li>)}</ul> : <p>{Object.keys(review).length === pack.questions.length ? (hindi ? "इस टेस्ट में सभी उत्तर सही हैं।" : "All answers in this test were correct.") : (hindi ? "इस टेस्ट के सभी उत्तर उपलब्ध नहीं हैं।" : "Some answer records are unavailable.")}</p>}
+        {pack.questions.filter((q,i)=>review[i] === false).map(q=><details key={q.id} style={{margin:"8px 0"}}><summary>{q.question}</summary><p>{hindi ? "सही उत्तर" : "Correct answer"}: {q.options[q.correctIndex]}</p><p>{q.explanation}</p></details>)}
+        <p style={{fontSize:12}}>{hindi ? "यह परिणाम केवल इस अभ्यास टेस्ट पर आधारित है, आधिकारिक परीक्षा का मूल्यांकन नहीं।" : "Based on this practice test only; not an official exam assessment."}</p>
+      </div>}
       {pack && (
         <div className="quizScoreStrip">
           <span>{ui.currentSet}</span>
