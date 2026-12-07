@@ -127,42 +127,44 @@ async function callGemini(system: string, messages: ChatMessage[]): Promise<Prov
 }
 
 
-async function callGroq(system: string, messages: ChatMessage[]): Promise<ProviderResult> {
+async function callGroq(system: string, messages: ChatMessage[], notes = false): Promise<ProviderResult> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) throw new Error("GROQ_API_KEY is not configured");
-
   const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+  const isGptOss = /^openai\/gpt-oss-(20b|120b)$/.test(model);
 
-  let response: Response;
-  try {
-    response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(8_000),
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "system", content: system }, ...messages],
-        max_completion_tokens: 900,
-        temperature: 0.4,
-      }),
-    });
-  } catch {
-    throw new Error("Groq request timed out. Please retry.");
+  // GPT-OSS completion budgets include reasoning. Leave room for visible text,
+  // especially Hindi revision notes. Retry only an empty or truncated completion.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response: Response;
+    try {
+      response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(notes ? 15_000 : 8_000),
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "system", content: system }, ...messages],
+          max_completion_tokens: notes ? (attempt ? 3200 : 2200) : (attempt ? 1800 : 900),
+          ...(isGptOss && (notes || attempt > 0) ? { reasoning_effort: "low", reasoning_format: "hidden" } : {}),
+          temperature: 0.4,
+        }),
+      });
+    } catch {
+      throw new Error("Groq request timed out. Please retry.");
+    }
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`Groq error (${response.status}): ${detail.slice(0, 300)}`);
+    }
+    const data = await response.json();
+    const choice = data?.choices?.[0];
+    const text = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
+    const incomplete = notes && choice?.finish_reason === "length";
+    if (text && !incomplete) return { text, provider: "groq", model };
+    console.warn("Groq completion incomplete", { model, notes, attempt, finishReason: choice?.finish_reason, completionTokens: data?.usage?.completion_tokens });
   }
-
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Groq error (${response.status}): ${detail.slice(0, 300)}`);
-  }
-
-  const data = await response.json();
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new Error("Groq returned an empty response");
-
-  return { text, provider: "groq", model };
+  throw new Error("AI could not finish the answer. Please retry. No chat credit was used.");
 }
 
 async function callDeepSeek(system: string, messages: ChatMessage[]): Promise<ProviderResult> {
@@ -258,14 +260,14 @@ async function callClaude(system: string, messages: ChatMessage[]): Promise<Prov
   return { text, provider: "claude", model };
 }
 
-export async function callAI(system: string, messages: ChatMessage[]) {
+export async function callAI(system: string, messages: ChatMessage[], options: { notes?: boolean } = {}) {
   // Text tutoring prefers Groq when configured for lower latency.
   // Photo/PDF routes use their own Gemini multimodal path and are unaffected.
-  if (process.env.GROQ_API_KEY) return callGroq(system, messages);
+  if (process.env.GROQ_API_KEY) return callGroq(system, messages, options.notes);
 
   const provider = preferredProvider();
 
-  if (provider === "groq") return callGroq(system, messages);
+  if (provider === "groq") return callGroq(system, messages, options.notes);
   if (provider === "gemini") return callGemini(system, messages);
   if (provider === "openai") return callOpenAI(system, messages);
   if (provider === "claude") return callClaude(system, messages);
