@@ -1073,6 +1073,48 @@ export default function Home() {
     });
   }
 
+  function chooseSchoolClass(value: string) {
+    setSchoolClass(value);
+    const grade = Number(value.replace("Class ", ""));
+    if (grade >= 6 && grade <= 8) setStudentContext("Class 6–8");
+    else if (grade >= 9 && grade <= 10) setStudentContext("Class 9–10");
+    else if (grade >= 11 && grade <= 12) setStudentContext("Class 11–12");
+    else setStudentContext("General");
+  }
+
+  function openStudySection(id: string) {
+    const details = document.getElementById(id) as HTMLDetailsElement | null;
+    if (details) {
+      details.open = true;
+      requestAnimationFrame(() => details.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }
+
+  function openChapterTest() {
+    if (loading || photoPreparing) return;
+    setChapterTest(true);
+    setMode("quiz");
+    openStudySection("quiz-tools");
+  }
+
+  function openPlans() {
+    setPlansOpen(true);
+    const details = document.getElementById("daily-usage-tools") as HTMLDetailsElement | null;
+    if (details) details.open = true;
+    requestAnimationFrame(() => document.getElementById("study-plans")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  function startSampleExam() {
+    if (loading || photoPreparing || input.trim() || photoDataUrl || pdfDataUrl || examTool) return;
+    selectExamTool("answer");
+    setExamMarks("5");
+    setExamSubject("Science");
+    if (schoolClass === "Class 10") {
+      setInput(responseLanguageName === "Hindi" ? "प्रकाश के परावर्तन के नियम उदाहरण सहित समझाइए।" : "Explain the laws of reflection of light with an example.");
+    }
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("#chat-composer textarea")?.focus());
+  }
+
   function selectExamTool(tool: "copy" | "answer") {
     if (loading || photoPreparing) return;
     setExamTool(examTool === tool ? null : tool);
@@ -1360,19 +1402,43 @@ export default function Home() {
 
       {notice && <div className="notice">{notice}</div>}
 
-      <div style={{margin:"12px 0 6px"}}><strong style={{fontSize:20}}>{responseLanguageName === "Hindi" ? "Gen-Z AI से पूछें — अपना सवाल लिखें" : responseLanguageName === "Hinglish" ? "Ask Gen-Z AI — apna sawaal poochho" : "Ask Gen-Z AI — Ask your question"}</strong><p style={{margin:"6px 0",fontSize:13}}>{responseLanguageName === "Hindi" ? "टेक्स्ट, फोटो या PDF से तुरंत पढ़ाई शुरू करें। बोर्ड और कक्षा चुनना वैकल्पिक है।" : responseLanguageName === "Hinglish" ? "Text, photo ya PDF se padhai shuru karo. Board aur Class chunna optional hai." : "Start learning instantly with text, a photo, or a PDF. Choosing a board and class is optional."}</p></div>
+      <section aria-label="Study setup" style={{margin:"12px 0 10px",display:"grid",gap:8}}>
+        <div>
+          <h2 style={{fontSize:"clamp(19px,4.8vw,25px)",lineHeight:1.3,margin:"0 0 4px"}}>{responseLanguageName === "Hindi" ? "हर बच्चे का अपना AI ट्यूटर" : responseLanguageName === "Hinglish" ? "Har student ka apna AI Tutor" : "Your personal AI study tutor"}</h2>
+          <p style={{fontSize:13,margin:0,lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT • CBSE और राज्य बोर्ड • कक्षा 1–12 • अपनी भाषा में सीखें" : "NCERT • CBSE & State Boards • Classes 1–12"}</p>
+          <p style={{fontSize:12,margin:"3px 0 0",lineHeight:1.45}}>{screenCopy?.free || homeCopy.free}</p>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
+          <label style={{display:"grid",gap:3,fontSize:12,minWidth:0}}>
+            <span>{responseLanguageName === "Hindi" ? "कक्षा (वैकल्पिक)" : "Class (optional)"}</span>
+            <select aria-label="Quick class selection" value={schoolClass} disabled={loading||photoPreparing} onChange={e=>chooseSchoolClass(e.target.value)} style={{width:"100%",minWidth:0,padding:"8px 6px",borderRadius:10,border:"1px solid #ded9ee",background:"#fff",color:"#22243a",fontSize:14}}>
+              {SCHOOL_CLASSES.map(item=><option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label style={{display:"grid",gap:3,fontSize:12,minWidth:0}}>
+            <span>{responseLanguageName === "Hindi" ? "बोर्ड (वैकल्पिक)" : "Board (optional)"}</span>
+            <select aria-label="Quick board selection" value={schoolBoard} disabled={loading||photoPreparing} onChange={e=>setSchoolBoard(e.target.value)} style={{width:"100%",minWidth:0,padding:"8px 6px",borderRadius:10,border:"1px solid #ded9ee",background:"#fff",color:"#22243a",fontSize:14}}>
+              <option value="">{quickCopy?.board || "Select Board"}</option>
+              {SCHOOL_BOARDS.map(item=><option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+        </div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:6,fontSize:12}}>
+          <span aria-live="polite" style={{fontWeight:600,color:"#5840be"}}>⚡ {user ? (quota ? (responseLanguageName === "Hindi" ? `${quota.chat.remaining} चैट बाकी` : `${quota.chat.remaining} chats left`) : (quotaLoading ? (responseLanguageName === "Hindi" ? "लिमिट लोड हो रही है…" : "Loading usage…") : (responseLanguageName === "Hindi" ? "लिमिट उपलब्ध नहीं" : "Usage unavailable"))) : (responseLanguageName === "Hindi" ? `${Math.max(0,20-guestUsage.chat)} चैट बाकी (इस ब्राउज़र में)` : `${Math.max(0,20-guestUsage.chat)} chats left (this browser)`)}</span>
+          <button type="button" className="uploadLabel" onClick={openPlans}>{homeCopy.plans} →</button>
+        </div>
+      </section>
       <section id="study-workspace" className="chatCard">
-        <div className="messages">
+        <div className="messages" style={messages.length === 0 ? {minHeight:0,maxHeight:"none",padding:"12px"} : undefined}>
           {messages.length === 0 ? (
-            <div className="empty">
-              <div className="spark">✦</div>
-              <h3>{screenCopy?.welcome || (isEnglish ? "Hi! I’m Gen-z AI." : "Namaste! Main Gen-z AI hoon.")}</h3>
-              <p>{screenCopy?.welcomeDesc || (isEnglish ? `Ask a question in ${effectiveStudentContext} context, or upload a photo or PDF. I’ll help in English.` : `${effectiveStudentContext} context me question type karo, photo ya PDF upload karo. Main ${language} me help karunga.`)}</p>
-              <div className="quickGrid" style={{display:"none"}}>
-                <button onClick={() => setInput("Class 10 electricity simple language me samjhao")}>⚡ {responseLanguageName === "Hindi" ? "अध्याय समझें" : responseLanguageName === "Hinglish" ? "Chapter samjho" : "Explain a chapter"}</button>
-                <button onClick={() => setInput("Photosynthesis ke short exam notes banao")}>📝 {responseLanguageName === "Hindi" ? "नोट्स बनाएँ" : responseLanguageName === "Hinglish" ? "Notes banao" : "Make notes"}</button>
-                <button onClick={() => setInput("Indian Constitution par 5 MCQ quiz lo")}>🎯 {responseLanguageName === "Hindi" ? "क्विज़ शुरू करें" : responseLanguageName === "Hinglish" ? "Quiz shuru karo" : "Start a quiz"}</button>
-                <button onClick={() => setInput("JEE ke liye quadratic equations revise karao")}>📚 {responseLanguageName === "Hindi" ? "परीक्षा की तैयारी" : responseLanguageName === "Hinglish" ? "Exam revision karo" : "Exam revision"}</button>
+            <div className="empty" style={{padding:"4px 2px 6px"}}>
+              <h3 style={{margin:"4px 0",fontSize:17}}>{responseLanguageName === "Hindi" ? "आज क्या पढ़ना है?" : responseLanguageName === "Hinglish" ? "Aaj kya padhna hai?" : (screenCopy?.welcome || "What would you like to study?")}</h3>
+              <p style={{fontSize:12,margin:"0 0 10px"}}>{responseLanguageName === "Hindi" ? "सवाल लिखें या किसी विकल्प से शुरुआत करें।" : "Type a question or choose a tool below."}</p>
+              <div className="quickGrid" style={{gridTemplateColumns:"1fr 1fr",gap:7}}>
+                <button type="button" disabled={loading||photoPreparing||Boolean(input.trim()||photoDataUrl||pdfDataUrl||examTool)} onClick={startSampleExam} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>📚 {responseLanguageName === "Hindi" ? "5 अंक का परीक्षा उत्तर" : "5-mark exam answer"}</button>
+                <button type="button" disabled={loading||photoPreparing||Boolean(input.trim()||photoDataUrl||pdfDataUrl||examTool)} onClick={()=>cameraInputRef.current?.click()} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>📸 {responseLanguageName === "Hindi" ? "फोटो से सवाल हल करें" : "Snap a question"}</button>
+                <button type="button" disabled={loading||photoPreparing} onClick={openChapterTest} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>🎯 {responseLanguageName === "Hindi" ? "10 सवालों का टेस्ट" : "10-question test"}</button>
+                <button type="button" onClick={()=>openStudySection("revision-sheet-tools")} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>⚡ {responseLanguageName === "Hindi" ? "5 मिनट रिवीजन" : "5-minute revision"}</button>
               </div>
             </div>
           ) : (
@@ -1502,7 +1568,7 @@ export default function Home() {
       </details>
       <InstallAppButton />
       <StudyGoalsCard key={studyScope} scope={studyScope} language={language}/>
-      <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "✨ फ्री प्लान और बची हुई लिमिट" : "✨ Free plan usage & plans"}</summary>
+      <details id="daily-usage-tools" style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "✨ फ्री प्लान और बची हुई लिमिट" : "✨ Free plan usage & plans"}</summary>
       <section className="usageCard" aria-label="Daily free usage">
         <div className="usageTop">
           <div>
@@ -1548,7 +1614,7 @@ export default function Home() {
 
       </details>
       {plansOpen && (
-        <section className="plansPanel" aria-label="Gen-z AI plans">
+        <section id="study-plans" className="plansPanel" aria-label="Gen-z AI plans">
           <div className="plansHeader">
             <div>
               <span>GEN-Z AI PLANS</span>
