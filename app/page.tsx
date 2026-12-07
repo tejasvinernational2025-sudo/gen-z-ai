@@ -396,6 +396,7 @@ export default function Home() {
     footer:"Student-first · Multilingual · Affordable",links:["Support","Privacy","Terms","Refund & Cancellation"]
   };
   const [mode, setMode] = useState<StudyMode>("chat");
+  const [chapterTest, setChapterTest] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("studyClass") === "6" && ["Mathematics", "Science"].includes(params.get("studySubject") || "") && params.get("studyTopic")) {
@@ -1403,6 +1404,7 @@ export default function Home() {
         <form id="chat-composer" className="composer" onSubmit={sendMessage}>
           <div className="comingRow" aria-label="Exam study tools">
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "copy"} onClick={() => selectExamTool("copy")}>📝 {responseLanguageName === "Hindi" ? "कॉपी जाँच" : "Copy Check"}</button>
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={()=>{setChapterTest(true);setMode("quiz");const details=document.getElementById("quiz-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>🎯 {responseLanguageName === "Hindi" ? "अध्याय टेस्ट" : "Chapter Test"}</button>
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "answer"} onClick={() => selectExamTool("answer")}>📚 {responseLanguageName === "Hindi" ? "अंक के अनुसार उत्तर" : "Exam Answer"}</button>
           </div>
           {examTool && <fieldset disabled={loading || photoPreparing} style={{border:"1px solid #dcd8ea",borderRadius:12,padding:12,margin:"0 0 10px",minWidth:0}}>
@@ -1680,13 +1682,13 @@ export default function Home() {
       </section>
 
       </details>
-      <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>📚 More study modes & quizzes</summary>
+      <details id="quiz-tools" style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "📚 अध्ययन मोड और क्विज़" : "📚 More study modes & quizzes"}</summary>
       <section className="modes" aria-label="Study modes">
         {MODES.map((item) => (
           <button
             key={item.id}
             className={mode === item.id ? "mode active" : "mode"}
-            onClick={() => setMode(item.id)}
+            onClick={() => {setChapterTest(false);setMode(item.id);}}
           >
             <span>{item.emoji}</span>
             {screenCopy?.modes[item.id] || item.label}
@@ -1695,14 +1697,23 @@ export default function Home() {
       </section>
 
       {mode === "quiz" && (
+        <>
+        {chapterTest && <div style={{display:"grid",gap:8,gridTemplateColumns:"repeat(2,minmax(0,1fr))",margin:"12px 0"}}>
+          <label style={{display:"grid",gap:4,fontSize:13}}>{responseLanguageName === "Hindi" ? "कक्षा" : "Class"}<select value={schoolClass} onChange={e=>setSchoolClass(e.target.value)} style={{padding:8,width:"100%",minWidth:0}}>{SCHOOL_CLASSES.map(c=><option key={c}>{c}</option>)}</select></label>
+          <label style={{display:"grid",gap:4,fontSize:13}}>{responseLanguageName === "Hindi" ? "बोर्ड" : "Board"}<select value={schoolBoard || "CBSE"} onChange={e=>setSchoolBoard(e.target.value)} style={{padding:8,width:"100%",minWidth:0}}>{SCHOOL_BOARDS.map(b=><option key={b}>{b}</option>)}</select></label>
+        </div>}
         <AdaptiveQuizCard
+          key={chapterTest ? "chapter:"+schoolClass+":"+schoolBoard+":"+language : "adaptive"}
+          chapterTest={chapterTest}
+          onQuotaUsed={()=>{if(user) void refreshQuota();else recordGuestUsage("chat");}}
           medium={studyMedium}
           signedIn={Boolean(user)}
           language={language}
-          studentContext={effectiveStudentContext}
+          studentContext={chapterTest ? buildBoardStudyContext(schoolBoard || "CBSE",schoolClass,studyMedium) : effectiveStudentContext}
           schoolClass={schoolClass}
-          sourceId={activeSourceId}
+          sourceId={chapterTest ? "" : activeSourceId}
         />
+        </>
       )}
 
       </details>
