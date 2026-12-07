@@ -342,7 +342,7 @@ async function generateQuiz(req: NextRequest, body: any) {
       `Subject: ${subject}`,
       `Topic: ${topic}`,
     ].join("\n"),
-    1900
+    chapterTest ? 3800 : 1900
   );
 
   // Verify the generated answer key independently before students can be graded.
@@ -358,7 +358,7 @@ async function generateQuiz(req: NextRequest, body: any) {
       `Do not assume the provided correctIndex is trustworthy. Return exactly ${count} booleans.`
     ].join("\n"),
     JSON.stringify({ subject, topic, questions: data?.questions }),
-    400
+    chapterTest ? 700 : 400
   );
   verified = Array.isArray(verification?.valid) && verification.valid.length === count &&
     verification.valid.every((value: unknown) => value === true);
