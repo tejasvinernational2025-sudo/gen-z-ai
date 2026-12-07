@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Buffer the complete provider response before charging the student.
-    const result = await callAI(system, aiMessages);
+    const result = await callAI(system, aiMessages, { notes: mode === "notes" });
     if (!result.text?.trim()) throw new Error("AI returned an empty answer. Please retry.");
     const charged = await consumePersistentQuota(req, "chat");
     if (charged && !charged.allowed) {
