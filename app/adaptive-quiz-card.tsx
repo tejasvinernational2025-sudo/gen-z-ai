@@ -53,6 +53,8 @@ type Props = {
   medium: string;
   chapterTest?: boolean;
   onQuotaUsed?: () => void;
+  studyScope?: string;
+  onQuizCompleted?: (id:string) => void;
 };
 
 async function parseJson(response: Response) {
@@ -140,7 +142,7 @@ const UPSC_TOPICS: Record<string, Record<string, string[]>> = {
   }
 };
 
-export default function AdaptiveQuizCard({ signedIn, language, studentContext, sourceId, schoolClass, medium, chapterTest = false, onQuotaUsed }: Props) {
+export default function AdaptiveQuizCard({ signedIn, language, studentContext, sourceId, schoolClass, medium, chapterTest = false, onQuotaUsed, studyScope, onQuizCompleted }: Props) {
   const [topic, setTopic] = useState("");
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -164,10 +166,11 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
   const [correctCount, setCorrectCount] = useState(0);
   const [review, setReview] = useState<Record<number, boolean>>({});
   const [finished, setFinished] = useState(false);
+  const [quizId,setQuizId] = useState("");
   const hindi = /hindi|हिन्दी|हिंदी/i.test(language);
   const [setNumber, setSetNumber] = useState(0);
   // Keep the in-progress quiz on this device when Android reloads the page after a call.
-  const quizStorageKey = chapterTest ? "genz-chapter-quiz-v1" : "genz-adaptive-quiz-v1";
+  const quizStorageKey = (chapterTest ? "genz-chapter-quiz-v1" : "genz-adaptive-quiz-v1") + (studyScope ? ":"+studyScope : "");
   const [restored, setRestored] = useState(false);
   const [restoreKey, setRestoreKey] = useState("");
   const currentRestoreKey = `${schoolClass}:${studentContext}:${language}:${medium}`;
@@ -187,6 +190,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
           setCorrectCount(Number(saved.correctCount) || 0);
           setReview(saved.review || {});
           setFinished(Boolean(saved.finished));
+          setQuizId(typeof saved.quizId==="string"?saved.quizId:"");
           setSetNumber(Number(saved.setNumber) || 0);
         }
       }
@@ -198,10 +202,10 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
     if (!restored || restoreKey !== currentRestoreKey) return;
     try {
       if (pack) localStorage.setItem(quizStorageKey, JSON.stringify({
-        schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished
+        schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished, quizId
       }));
     } catch { /* storage may be disabled */ }
-  }, [restored, restoreKey, currentRestoreKey, schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished]);
+  }, [restored, restoreKey, currentRestoreKey, schoolClass, studentContext, language, medium, pack, index, selected, result, correctCount, setNumber, review, finished, quizId]);
   const ui = getQuizUiText(studentContext, language);
   const examTopics = UPSC_TOPICS[studentContext];
   const classTopics = examTopics || CLASS_TOPICS[schoolClass];
@@ -281,6 +285,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       const data = await parseJson(response);
       if (chapterTest && (!Array.isArray(data.questions) || data.questions.length !== 10)) throw new Error("Complete chapter test unavailable.");
       setPack(data as QuizPack);
+      setQuizId(typeof crypto.randomUUID==="function"?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2));
       setReview({});
       setFinished(false);
       if (chapterTest) onQuotaUsed?.();
@@ -300,6 +305,9 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
 
   async function checkAnswer() {
     if (!pack || !question || selected === null || result || busy) return;
+    const complete = () => {
+      if (quizId && index === pack.questions.length-1 && pack.questions.slice(0,-1).every((_,i)=>typeof review[i]==="boolean")) onQuizCompleted?.(quizId);
+    };
 
     setBusy("grade");
     setError("");
@@ -317,6 +325,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
           : question.difficulty === "hard" ? "medium" : "easy",
       });
       if (correct) setCorrectCount((value) => value + 1);
+      complete();
       setBusy("");
       return;
     }
@@ -344,6 +353,7 @@ export default function AdaptiveQuizCard({ signedIn, language, studentContext, s
       setResult(data);
       setReview(previous => ({...previous,[index]:Boolean(data.correct)}));
       if (data.correct) setCorrectCount((value) => value + 1);
+      complete();
       if (signedIn) {
         window.dispatchEvent(new Event("genz-learning-updated"));
         void loadPerformance();

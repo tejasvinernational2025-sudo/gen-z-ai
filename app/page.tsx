@@ -16,6 +16,8 @@ import { listStudySourcesClient, type StudySourceSummary } from "@/lib/source-cl
 import ProgressDashboardCard from "@/app/progress-dashboard-card";
 import SmartRevisionCard from "@/app/smart-revision-card";
 import RevisionSheetCard from "@/app/revision-sheet-card";
+import StudyGoalsCard from "@/app/study-goals-card";
+import { recordStudyActivity } from "@/lib/study-goals";
 import { getLearningSnapshot, savePreferredLanguage, trackLearningTurn } from "@/lib/learning-client";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
@@ -452,6 +454,7 @@ export default function Home() {
   const [practiceSeed, setPracticeSeed] = useState<{ question: string; answer: string } | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
+  const studyScope = user?.id ? "user:"+user.id : "guest";
   const [supabaseReady, setSupabaseReady] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [guestAnswered, setGuestAnswered] = useState(false);
@@ -1199,6 +1202,7 @@ export default function Home() {
         setMessages((current) => [...current, assistantMessage]);
       }
 
+      if (finalReply.trim() && !special && !tuitionPrompt && requestMode !== "quiz" && requestMode !== "notes") recordStudyActivity(studyScope,"doubt");
       if (!user && finalReply.trim()) { setGuestAnswered(true); recordGuestUsage(endpoint === "/api/photo-solve" ? "photo" : pdfDataUrlForRequest ? "pdf" : "chat"); }
 
       if (special) {
@@ -1497,6 +1501,7 @@ export default function Home() {
         <RevisionSheetCard key={schoolClass+":"+schoolBoard+":"+language} language={language} schoolClass={schoolClass} schoolBoard={schoolBoard} medium={studyMedium} signedIn={Boolean(user)} onQuotaUsed={()=>{if(user) void refreshQuota();else recordGuestUsage("chat");}}/>
       </details>
       <InstallAppButton />
+      <StudyGoalsCard key={studyScope} scope={studyScope} language={language}/>
       <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "✨ फ्री प्लान और बची हुई लिमिट" : "✨ Free plan usage & plans"}</summary>
       <section className="usageCard" aria-label="Daily free usage">
         <div className="usageTop">
@@ -1709,7 +1714,9 @@ export default function Home() {
           <label style={{display:"grid",gap:4,fontSize:13}}>{responseLanguageName === "Hindi" ? "बोर्ड" : "Board"}<select value={schoolBoard || "CBSE"} onChange={e=>setSchoolBoard(e.target.value)} style={{padding:8,width:"100%",minWidth:0}}>{SCHOOL_BOARDS.map(b=><option key={b}>{b}</option>)}</select></label>
         </div>}
         <AdaptiveQuizCard
-          key={chapterTest ? "chapter:"+schoolClass+":"+schoolBoard+":"+language : "adaptive"}
+          key={studyScope+":"+(chapterTest ? "chapter:"+schoolClass+":"+schoolBoard+":"+language : "adaptive")}
+          studyScope={studyScope}
+          onQuizCompleted={id=>recordStudyActivity(studyScope,"quiz",id)}
           chapterTest={chapterTest}
           onQuotaUsed={()=>{if(user) void refreshQuota();else recordGuestUsage("chat");}}
           medium={studyMedium}
