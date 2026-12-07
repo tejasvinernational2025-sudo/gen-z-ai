@@ -40,37 +40,54 @@ function sections(text: string): Section[] {
   return result;
 }
 
-function printSheet(sheet: Sheet) {
-  const w = window.open("", "_blank");
-  if (!w) throw new Error("Print tab blocked. Allow pop-ups or use Download image.");
-  w.opener = null;
-  const d = w.document;
-  d.title = "Gen-Z AI - " + sheet.title;
-  d.documentElement.lang = sheet.language === "Hindi" ? "hi" : "en";
-  const style = d.createElement("style");
-  style.textContent = "body{font-family:Arial,'Noto Sans Devanagari',sans-serif;color:#17213b;margin:24px auto;padding:0 18px;max-width:760px;line-height:1.65}h1{font-size:24px;color:#4935ba;margin:0}h2{font-size:21px;margin:12px 0 4px}h3{font-size:16px;color:#4935ba;margin:0 0 8px}p{margin:5px 0;overflow-wrap:anywhere}section{border:1px solid #ddd8ef;padding:14px;margin:12px 0;border-radius:10px;break-inside:avoid}button{padding:12px 18px;margin-bottom:18px}footer{font-size:11px;color:#555;margin-top:18px}@page{size:A4;margin:14mm}@media print{button{display:none}body{margin:0;padding:0;max-width:none}section{break-inside:auto}h3{break-after:avoid}}";
-  d.head.append(style);
-  const add = (parent: HTMLElement, tag: string, text: string) => {
-    const el = d.createElement(tag);
-    el.textContent = text;
-    parent.append(el);
-    return el;
-  };
-  const b = add(d.body,"button",sheet.language === "Hindi" ? "प्रिंट / PDF में सेव करें" : "Print / Save as PDF");
-  b.addEventListener("click",()=>w.print());
-  add(d.body,"h1","Gen-Z AI | genzstudy.in");
-  add(d.body,"h2",sheet.title);
-  add(d.body,"p",sheet.context);
-  for (const section of sections(sheet.text)) {
-    const block = d.createElement("section");
-    d.body.append(block);
-    if (section.heading) add(block,"h3",section.heading);
-    for (const line of section.lines) add(block,"p",line);
+// Each page is a browser-rendered JPEG, preserving native-script glyphs without
+// external fonts or an additional AI request. PDF offsets are byte-accurate.
+function buildImagePdf(pages: {bytes: Uint8Array; width: number; height: number}[]): Blob {
+  if (!pages.length) throw new Error("No PDF pages.");
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  const encoder = new TextEncoder();
+  const offsets: number[] = [0];
+  let length = 0;
+  function add(value: string | Uint8Array) {
+    const bytes = typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
+    chunks.push(bytes);
+    length += bytes.byteLength;
   }
-  add(d.body,"footer",sheet.language === "Hindi" ? "AI द्वारा तैयार अभ्यास सामग्री। अपनी पाठ्यपुस्तक से सत्यापित करें।" : "AI-generated study aid. Verify against your textbook.");
+  function object(id: number, body: string, stream?: Uint8Array) {
+    offsets[id] = length;
+    add(id + " 0 obj\n" + body);
+    if (stream) { add("\nstream\n"); add(stream); add("\nendstream"); }
+    add("\nendobj\n");
+  }
+  add("%PDF-1.4\n");
+  object(1,"<< /Type /Catalog /Pages 2 0 R >>");
+  object(2,"<< /Type /Pages /Count "+pages.length+" /Kids ["+pages.map((_,i)=>(3+i*3)+" 0 R").join(" ")+"] >>");
+  pages.forEach((page,i)=>{
+    const id=3+i*3;
+    object(id,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 "+(id+1)+" 0 R >> >> /Contents "+(id+2)+" 0 R >>");
+    object(id+1,"<< /Type /XObject /Subtype /Image /Width "+page.width+" /Height "+page.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+page.bytes.byteLength+" >>",page.bytes);
+    const content=encoder.encode("q\n595.28 0 0 841.89 0 0 cm\n/Im0 Do\nQ\n");
+    object(id+2,"<< /Length "+content.byteLength+" >>",content);
+  });
+  const xref=length;
+  add("xref\n0 "+offsets.length+"\n0000000000 65535 f \n");
+  for (let i=1;i<offsets.length;i++) add(String(offsets[i]).padStart(10,"0")+" 00000 n \n");
+  add("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n");
+  return new Blob(chunks,{type:"application/pdf"});
 }
 
-async function downloadImage(sheet: Sheet) {
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url;
+  a.download=filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+async function downloadSheet(sheet: Sheet, format: "png" | "pdf") {
   if (document.fonts) await document.fonts.ready;
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
@@ -110,31 +127,62 @@ async function downloadImage(sheet: Sheet) {
     if (rows.length) rows[rows.length-1].gap += 20;
   }
   append(sheet.language === "Hindi" ? "AI अध्ययन सामग्री • पाठ्यपुस्तक से सत्यापित करें" : "AI study aid - verify against your textbook",24,false,"#596174",0);
-  const height = 120 + rows.reduce((sum,r)=>sum+Math.ceil(r.size*1.55)+r.gap,0);
-  if (height > 15000) throw new Error("Sheet is too long for one image. Use Print / Save as PDF.");
-  canvas.height = height;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.fillStyle = "#6046dd";
-  ctx.fillRect(0,0,canvas.width,12);
-  ctx.textBaseline = "top";
-  let y=56;
-  for (const row of rows) {
-    ctx.font = (row.bold ? "bold " : "") + row.size + "px " + font;
-    ctx.fillStyle = row.color;
-    ctx.fillText(row.text,60,y);
-    y += Math.ceil(row.size*1.55)+row.gap;
+  const rowHeight = (r: Row) => Math.ceil(r.size*1.55)+r.gap;
+  function render(pageRows: Row[], height: number, pageNumber?: number) {
+    canvas.height = height;
+    ctx!.fillStyle = "#ffffff";
+    ctx!.fillRect(0,0,canvas.width,height);
+    ctx!.fillStyle = "#6046dd";
+    ctx!.fillRect(0,0,canvas.width,12);
+    ctx!.textBaseline = "top";
+    let y=56;
+    for (const row of pageRows) {
+      ctx!.font = (row.bold ? "bold " : "") + row.size + "px " + font;
+      ctx!.fillStyle = row.color;
+      ctx!.fillText(row.text,60,y);
+      y += rowHeight(row);
+    }
+    if (pageNumber !== undefined) {
+      ctx!.font = "22px " + font;
+      ctx!.fillStyle = "#596174";
+      ctx!.fillText("Gen-Z AI  |  genzstudy.in  |  "+pageNumber,60,height-54);
+    }
   }
-  const blob = await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
-  if (!blob) throw new Error("Image export failed. Use Print / Save as PDF.");
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href=url;
-  a.download="Gen-Z-AI-"+sheet.kind+"-sheet.png";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+  if (format === "png") {
+    const height = 120 + rows.reduce((sum,r)=>sum+rowHeight(r),0);
+    if (height > 15000) throw new Error("Sheet is too long for one image. Use Download PDF.");
+    render(rows,height);
+    const blob = await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+    if (!blob) throw new Error("Image export failed. Use Download PDF.");
+    saveBlob(blob,"Gen-Z-AI-"+sheet.kind+"-sheet.png");
+    return;
+  }
+  const pageHeight = Math.round(canvas.width*841.89/595.28);
+  const capacity = pageHeight-150;
+  const groups: Row[][] = [];
+  let group: Row[] = [];
+  let used = 0;
+  for (let i=0;i<rows.length;i++) {
+    const row = rows[i];
+    const next = rows[i+1];
+    const keepNext = row.bold && next ? rowHeight(next) : 0;
+    if (group.length && used+rowHeight(row)+keepNext > capacity) {
+      groups.push(group);
+      group=[];
+      used=0;
+    }
+    group.push(row);
+    used += rowHeight(row);
+  }
+  if (group.length) groups.push(group);
+  const pages: {bytes:Uint8Array;width:number;height:number}[] = [];
+  for (let i=0;i<groups.length;i++) {
+    render(groups[i],pageHeight,i+1);
+    const jpeg=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",0.94));
+    if (!jpeg || jpeg.type !== "image/jpeg") throw new Error("PDF image encoding is unavailable. Use Download image.");
+    pages.push({bytes:new Uint8Array(await jpeg.arrayBuffer()),width:canvas.width,height:pageHeight});
+  }
+  saveBlob(buildImagePdf(pages),"Gen-Z-AI-"+sheet.kind+"-sheet.pdf");
 }
 
 export default function RevisionSheetCard({language, schoolClass, schoolBoard, medium, signedIn, onQuotaUsed}: Props) {
@@ -167,6 +215,7 @@ export default function RevisionSheetCard({language, schoolClass, schoolBoard, m
         "Use 4 to 6 short sections. Start each heading with the literal prefix SECTION: followed by a heading in the selected language. Put each point on its own line. No tables, markdown or LaTeX. Target 250 to 350 words at most. Do not end with an invitation to chat.",
         kind === "formula" ? "Focus on relevant formulas, equations, units, variable meanings, applicability and one short worked example. For non-numerical subjects, use key definitions and facts instead; never invent formulas." : "Create a five-minute revision aid: essential concepts, key definitions and facts, relevant formulas or dates, common mistakes and three short self-check questions with answers. Do not claim this is a complete or official syllabus.",
         "Stay at the stated school grade. Double-check formulas, units, dates and numerical examples. Do not introduce higher-grade concepts unless essential.",
+        "For electricity, distinguish conventional current from electron flow; define current as charge per unit time. Include relevant power, heating and energy formulas where appropriate. Never describe a mains voltage as safe to touch or as a universal safety threshold. Avoid practical mains wiring instructions.",
         "Class: "+grade+"; Board: "+board+"; Subject: "+subject,
         "Chapter/topic: "+topic.trim(),
       ].join("\n");
@@ -212,8 +261,8 @@ export default function RevisionSheetCard({language, schoolClass, schoolBoard, m
       </div>)}
       <p style={{fontSize:12}}>{label("AI-generated study aid. Check with your textbook.","AI अध्ययन सामग्री है। अपनी पाठ्यपुस्तक से सत्यापित करें।")}</p>
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <button type="button" className="uploadLabel" disabled={exporting} onClick={()=>{try{setError("");printSheet(sheet);}catch(e){setError(e instanceof Error?e.message:"Print unavailable.");}}}>🖨️ {label("Print / Save PDF","प्रिंट / PDF सेव")}</button>
-        <button type="button" className="uploadLabel" disabled={exporting} onClick={async()=>{setExporting(true);setError("");try{await downloadImage(sheet);}catch(e){setError(e instanceof Error?e.message:"Download failed.");}finally{setExporting(false);}}}>⬇️ {exporting?label("Preparing…","तैयार हो रही है…"):label("Download image","इमेज डाउनलोड")}</button>
+        <button type="button" className="uploadLabel" disabled={exporting} onClick={async()=>{setExporting(true);setError("");try{await downloadSheet(sheet,"pdf");}catch(e){setError(e instanceof Error?e.message:"PDF download failed.");}finally{setExporting(false);}}}>📄 {exporting?label("Preparing…","तैयार हो रही है…"):label("Download PDF","PDF डाउनलोड")}</button>
+        <button type="button" className="uploadLabel" disabled={exporting} onClick={async()=>{setExporting(true);setError("");try{await downloadSheet(sheet,"png");}catch(e){setError(e instanceof Error?e.message:"Download failed.");}finally{setExporting(false);}}}>⬇️ {exporting?label("Preparing…","तैयार हो रही है…"):label("Download image","इमेज डाउनलोड")}</button>
       </div>
     </div>}
   </section>;
