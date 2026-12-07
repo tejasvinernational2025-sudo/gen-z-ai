@@ -15,6 +15,7 @@ import StudySourcesCard from "@/app/study-sources-card";
 import { listStudySourcesClient, type StudySourceSummary } from "@/lib/source-client";
 import ProgressDashboardCard from "@/app/progress-dashboard-card";
 import SmartRevisionCard from "@/app/smart-revision-card";
+import RevisionSheetCard from "@/app/revision-sheet-card";
 import { getLearningSnapshot, savePreferredLanguage, trackLearningTurn } from "@/lib/learning-client";
 import { getSupabaseClient } from "@/lib/supabase";
 import {
@@ -1403,6 +1404,7 @@ export default function Home() {
 
         <form id="chat-composer" className="composer" onSubmit={sendMessage}>
           <div className="comingRow" aria-label="Exam study tools">
+            <button type="button" className="uploadLabel" onClick={()=>{const details=document.getElementById("revision-sheet-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>⚡ {responseLanguageName === "Hindi" ? "5 मिनट रिवीजन" : "5-Min Revision"}</button>
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "copy"} onClick={() => selectExamTool("copy")}>📝 {responseLanguageName === "Hindi" ? "कॉपी जाँच" : "Copy Check"}</button>
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={()=>{setChapterTest(true);setMode("quiz");const details=document.getElementById("quiz-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>🎯 {responseLanguageName === "Hindi" ? "अध्याय टेस्ट" : "Chapter Test"}</button>
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "answer"} onClick={() => selectExamTool("answer")}>📚 {responseLanguageName === "Hindi" ? "अंक के अनुसार उत्तर" : "Exam Answer"}</button>
@@ -1490,6 +1492,10 @@ export default function Home() {
         </form>
       </section>
 
+      <details id="revision-sheet-tools" style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}>
+        <summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "⚡ 5 मिनट रिवीजन और सूत्र शीट" : "⚡ 5-Minute Revision & Formula Sheets"}</summary>
+        <RevisionSheetCard key={schoolClass+":"+schoolBoard+":"+language} language={language} schoolClass={schoolClass} schoolBoard={schoolBoard} medium={studyMedium} signedIn={Boolean(user)} onQuotaUsed={()=>{if(user) void refreshQuota();else recordGuestUsage("chat");}}/>
+      </details>
       <InstallAppButton />
       <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "✨ फ्री प्लान और बची हुई लिमिट" : "✨ Free plan usage & plans"}</summary>
       <section className="usageCard" aria-label="Daily free usage">
