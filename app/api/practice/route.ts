@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { precheckPersistentQuota, consumePersistentQuota, quotaExceededMessage, quotaHeaders } from "@/lib/server-quota";
 import { getGroundingContext } from "@/lib/source-grounding";
 import {
   getAdaptiveDifficulty,
@@ -262,15 +263,27 @@ async function generateQuiz(req: NextRequest, body: any) {
   const studentContext = cleanText(body?.studentContext, 180) || "General";
   const language = cleanText(body?.language, 80) || "English";
   const outputLanguage = outputLanguageRule(studentContext, language);
+  const chapterTest = body?.chapterTest === true;
+  const count = chapterTest ? 10 : 5;
 
   if (!topic) {
     return NextResponse.json({ error: "Quiz ke liye topic required hai." }, { status: 400 });
   }
 
+  if (chapterTest) {
+    const quota = await precheckPersistentQuota(req, "chat");
+    if (quota && !quota.allowed) return NextResponse.json({error:quotaExceededMessage(quota)},{status:429,headers:quotaHeaders(quota)});
+  }
+  async function finishQuiz(payload: Record<string, unknown>) {
+    if (!chapterTest) return NextResponse.json(payload);
+    const charged = await consumePersistentQuota(req, "chat");
+    if (charged && !charged.allowed) return NextResponse.json({error:quotaExceededMessage(charged)},{status:429,headers:quotaHeaders(charged)});
+    return NextResponse.json(payload,{headers:quotaHeaders(charged)});
+  }
   const adaptiveDifficulty = safeDifficulty(body?.difficulty || await getAdaptiveDifficulty(req));
   // Deterministic, prechecked starter set: avoids AI timeouts and ambiguous
   // equivalent-fraction distractors for the Class 6 Fractions lesson.
-  if (subject === "Mathematics" && topic.toLowerCase() === "fractions" && cleanText(body?.schoolClass, 40) === "Class 6" && (Number(body?.setNumber) || 0) < 2) {
+  if (subject === "Mathematics" && topic.toLowerCase() === "fractions" && cleanText(body?.schoolClass, 40) === "Class 6" && (Number(body?.setNumber) || 0) < (chapterTest ? 1 : 2) && /^(English|Hindi|हिन्दी|हिंदी)$/i.test(outputLanguage.effectiveLanguage)) {
     const hindi = /hindi|हिन्दी|हिंदी/i.test(language);
     const rows = [
       { en: "What is 3/4 as a decimal?", hi: "3/4 का दशमलव रूप क्या है?", options: ["0.75", "0.34", "0.25", "1.25"], correctIndex: 0, enExplain: "3 divided by 4 equals 0.75.", hiExplain: "3 को 4 से भाग देने पर 0.75 मिलता है." },
@@ -286,12 +299,14 @@ async function generateQuiz(req: NextRequest, body: any) {
       { en: "What is 5/6 - 1/6 in simplest form?", hi: "5/6 - 1/6 का सरलतम रूप क्या है?", options: ["2/3", "4/12", "1/3", "5/12"], correctIndex: 0, enExplain: "4/6 simplifies to 2/3.", hiExplain: "4/6 का सरलतम रूप 2/3 है." },
       { en: "A ribbon is divided into 8 equal parts. What fraction is 5 parts?", hi: "एक रिबन को 8 बराबर भागों में बाँटा गया। 5 भाग कितनी भिन्न होंगे?", options: ["3/8", "8/5", "5/8", "5/3"], correctIndex: 2, enExplain: "Five of eight equal parts is 5/8.", hiExplain: "आठ बराबर भागों में से पाँच भाग 5/8 होते हैं." }
     ];
-    const chosenRows = (Number(body?.setNumber) || 0) === 0 ? rows : extraRows;
-    return NextResponse.json({
+    const chosenRows = chapterTest ? [...rows,...extraRows] : (Number(body?.setNumber) || 0) === 0 ? rows : extraRows;
+    const subtopics = hindi ? ["दशमलव रूप","समतुल्य भिन्न","सरलतम रूप","शाब्दिक प्रश्न","भिन्न के प्रकार","भिन्न का योग","भिन्न की तुलना","दशमलव रूप","भिन्न का घटाव","शाब्दिक प्रश्न"] : ["Decimal conversion","Equivalent fractions","Simplest form","Word problems","Types of fractions","Addition","Comparison","Decimal conversion","Subtraction","Word problems"];
+    return await finishQuiz({
       ok: true, subject, topic, adaptiveDifficulty,
       questions: chosenRows.map((item, index) => ({
         id: `q${index + 1}`,
         question: hindi ? item.hi : item.en,
+        ...(chapterTest ? {subtopic:subtopics[index]} : {}),
         options: item.options,
         correctIndex: item.correctIndex,
         explanation: hindi ? item.hiExplain : item.enExplain,
@@ -308,8 +323,9 @@ async function generateQuiz(req: NextRequest, body: any) {
     [
       "You are Gen-z AI adaptive quiz engine for Indian students.",
       "Return ONLY JSON with this exact shape:",
-      '{"subject":"...","topic":"...","questions":[{"id":"q1","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","difficulty":"easy|medium|hard"}]}',
-      "Create exactly 5 fresh multiple-choice questions.",
+      '{"subject":"...","topic":"...","questions":[{"id":"q1","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","difficulty":"easy|medium|hard","subtopic":"..."}]}',
+      `Create exactly ${count} fresh multiple-choice questions.`,
+       ...(chapterTest ? ["For each question include a short subtopic field naming the precise concept tested. Reuse consistent subtopic labels across questions; cover 3 to 5 concepts within the selected chapter. Keep scope and difficulty appropriate to class."] : []),
       "Each question must have exactly 4 concise options and exactly one correct answer.",
       "IMPORTANT: For fractions, reduce every option and check equivalence. Never include two equivalent correct answers. For simplest-form questions, explicitly say simplest form.",
       "Do not reveal the answer inside the question.",
@@ -334,24 +350,24 @@ async function generateQuiz(req: NextRequest, body: any) {
   const verification = await groqJson(
     [
       "You are an independent mathematics and school MCQ answer-key auditor.",
-      "Return ONLY JSON: {\"valid\":[true,false,false,false,false]}.",
+      `Return ONLY JSON with a valid array containing ${count} booleans, one per question.`,
       "For each question, verify the keyed answer is correct AND every other option is unambiguously incorrect.",
       "Check fractions by reducing to lowest terms; check all mathematically equivalent answers.",
       "A question is INVALID if two or more options satisfy its wording, including unsimplified fractions when simplest form was not explicitly requested.",
       "A question is INVALID if its keyed answer is wrong or the wording is ambiguous.",
-      "Do not assume the provided correctIndex is trustworthy. Return exactly five booleans."
+      `Do not assume the provided correctIndex is trustworthy. Return exactly ${count} booleans.`
     ].join("\n"),
     JSON.stringify({ subject, topic, questions: data?.questions }),
     400
   );
-  verified = Array.isArray(verification?.valid) && verification.valid.length === 5 &&
+  verified = Array.isArray(verification?.valid) && verification.valid.length === count &&
     verification.valid.every((value: unknown) => value === true);
   }
   if (!verified) {
     throw new Error("Quiz questions ki answer verification fail hui. Please retry; no marks were recorded.");
   }
 
-  const rawQuestions = Array.isArray(data?.questions) ? data.questions.slice(0, 5) : [];
+  const rawQuestions = Array.isArray(data?.questions) ? data.questions.slice(0, count) : [];
   const questions = rawQuestions.map((item: any, index: number) => {
     const options = Array.isArray(item?.options)
       ? item.options.slice(0, 4).map((option: unknown) => cleanText(option, 500))
@@ -359,30 +375,33 @@ async function generateQuiz(req: NextRequest, body: any) {
     const correctIndex = Number(item?.correctIndex);
 
     return {
-      id: cleanText(item?.id, 24) || `q${index + 1}`,
+      id: `q${index + 1}`,
+      subtopic: cleanText(item?.subtopic, 100) || topic,
       question: cleanText(item?.question, 1200),
       options,
       correctIndex:
         Number.isInteger(correctIndex) && correctIndex >= 0 && correctIndex <= 3
           ? correctIndex
-          : 0,
+          : -1,
       explanation: cleanText(item?.explanation, 1200),
       difficulty: safeDifficulty(item?.difficulty || adaptiveDifficulty),
     };
   }).filter((item: any) =>
     item.question &&
+    item.correctIndex >= 0 &&
     item.options.length === 4 &&
+    new Set(item.options.map((option: string) => option.toLowerCase())).size === 4 &&
     item.options.every((option: string) => Boolean(option))
   );
 
-  if (questions.length !== 5) {
-    throw new Error("5 quiz questions complete generate nahi hue. Dobara try karo.");
+  if (questions.length !== count || new Set(questions.map((item:any)=>item.question.toLowerCase())).size !== count) {
+    throw new Error(`${count} valid quiz questions could not be generated. Please retry.`);
   }
 
-  return NextResponse.json({
+  return await finishQuiz({
     ok: true,
-    subject: cleanText(data?.subject, 80) || subject,
-    topic: cleanText(data?.topic, 140) || topic,
+    subject,
+    topic,
     adaptiveDifficulty,
     questions,
   });
@@ -473,7 +492,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "generate") return generatePractice(req, body);
     if (action === "grade") return gradePractice(req, body);
-    if (action === "generate_quiz") return generateQuiz(req, body);
+    if (action === "generate_quiz") return await generateQuiz(req, body);
     if (action === "grade_quiz") return gradeQuiz(req, body);
 
     return NextResponse.json({ error: "Invalid practice action." }, { status: 400 });
