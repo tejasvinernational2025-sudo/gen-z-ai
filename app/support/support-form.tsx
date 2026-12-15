@@ -21,6 +21,10 @@ export default function SupportForm() {
   const [result, setResult] = useState("");
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("type") === "answer") {
+      setCategory("feedback");
+      setMessage("Wrong answer report\nQuestion: \nAI answer: \nWhat needs correction: ");
+    }
     getCurrentUser()
       .then((user) => {
         if (user?.email) setEmail(user.email);
