@@ -198,6 +198,23 @@ export default function Home() {
   const [schoolBoard, setSchoolBoard] = useState("");
   const [schoolClass, setSchoolClass] = useState("Class 10");
   const [studyMedium, setStudyMedium] = useState("Hindi Medium");
+  const [studySetupLoaded, setStudySetupLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("genz-study-setup-v1") || "{}");
+      if (SCHOOL_CLASSES.some(c => c === saved.schoolClass)) setSchoolClass(saved.schoolClass);
+      if (saved.schoolBoard === "" || SCHOOL_BOARDS.some(b => b === saved.schoolBoard)) setSchoolBoard(saved.schoolBoard);
+      if (STUDY_MEDIUMS.some(m => m === saved.studyMedium)) setStudyMedium(saved.studyMedium);
+      if (STUDY_CONTEXTS.some(c => c === saved.studentContext)) setStudentContext(saved.studentContext);
+    } catch {}
+    setStudySetupLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!studySetupLoaded) return;
+    try {
+      window.localStorage.setItem("genz-study-setup-v1", JSON.stringify({schoolClass, schoolBoard, studyMedium, studentContext}));
+    } catch {}
+  }, [studySetupLoaded, schoolClass, schoolBoard, studyMedium, studentContext]);
   const responseLanguageName = language.includes("—")
     ? language.split("—").pop()?.trim() || "English"
     : language.trim() || "English";
@@ -411,8 +428,8 @@ export default function Home() {
   const [examTool, setExamTool] = useState<"copy" | "answer" | null>(null);
   const [examMarks, setExamMarks] = useState("5");
   const [examSubject, setExamSubject] = useState("Science");
-  const [examClass, setExamClass] = useState("Class 10");
-  const [examBoard, setExamBoard] = useState("CBSE");
+  const examClass = schoolClass;
+  const examBoard = schoolBoard || "CBSE";
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   useEffect(() => {
@@ -1118,8 +1135,7 @@ export default function Home() {
   function selectExamTool(tool: "copy" | "answer") {
     if (loading || photoPreparing) return;
     setExamTool(examTool === tool ? null : tool);
-    setExamClass(schoolClass);
-    setExamBoard(schoolBoard || "CBSE");
+
     setError("");
     setPracticeSeed(null);
     setPdfDataUrl(null);
@@ -1316,9 +1332,10 @@ export default function Home() {
               onChange={(e) => changeLanguageAndReload(e.target.value)}
               aria-label="Select study language"
             >
-              {LANGUAGES.map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
+              {["हिन्दी — Hindi", "Hinglish", "English"].map(item => <option key={item} value={item}>{item}</option>)}
+              <optgroup label={responseLanguageName === "Hindi" ? "और भाषाएँ" : responseLanguageName === "Hinglish" ? "Aur bhashayein" : "More languages"}>
+                {LANGUAGES.filter(item => !["हिन्दी — Hindi", "Hinglish", "English"].includes(item)).map(item => <option key={item} value={item}>{item}</option>)}
+              </optgroup>
             </select>
           </label>
 
@@ -1402,11 +1419,32 @@ export default function Home() {
 
       {notice && <div className="notice">{notice}</div>}
 
-      <section aria-label="Study setup" style={{margin:"12px 0 10px",display:"grid",gap:8}}>
+      <section id="study-setup" aria-label="Study setup" style={{margin:"12px 0 10px",display:"grid",gap:10}}>
         <div>
-          <h2 style={{fontSize:"clamp(19px,4.8vw,25px)",lineHeight:1.3,margin:"0 0 4px"}}>{responseLanguageName === "Hindi" ? "हर बच्चे का अपना AI ट्यूटर" : responseLanguageName === "Hinglish" ? "Har student ka apna AI Tutor" : "Your personal AI study tutor"}</h2>
+          <h2 style={{fontSize:"clamp(23px,5.8vw,34px)",lineHeight:1.2,margin:"0 0 6px",letterSpacing:"-0.02em"}}>{responseLanguageName === "Hindi" ? "अपनी भाषा में पढ़ो। फोटो खींचो, AI समझाएगा।" : responseLanguageName === "Hinglish" ? "Apni bhasha mein padho. Photo khincho, AI samjhayega." : responseLanguageName === "Tamil" ? "உங்கள் மொழியில் படியுங்கள். படம் எடுத்தால் AI விளக்கும்." : responseLanguageName === "Marathi" ? "आपल्या भाषेत शिका. फोटो काढा, AI समजावेल." : responseLanguageName === "Bengali" ? "নিজের ভাষায় পড়ো। ছবি তোলো, AI বুঝিয়ে দেবে।" : responseLanguageName === "Gujarati" ? "તમારી ભાષામાં ભણો. ફોટો લો, AI સમજાવશે." : "Study in your language. Snap a question, let AI explain."}</h2>
           <p style={{fontSize:13,margin:0,lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT • CBSE और राज्य बोर्ड • कक्षा 1–12 • अपनी भाषा में सीखें" : "NCERT • CBSE & State Boards • Classes 1–12"}</p>
           <p style={{fontSize:12,margin:"3px 0 0",lineHeight:1.45}}>{screenCopy?.free || homeCopy.free}</p>
+          <button type="button" onClick={()=>{document.getElementById("study-workspace")?.scrollIntoView({behavior:"smooth",block:"start"});document.querySelector<HTMLTextAreaElement>("#chat-composer textarea")?.focus({preventScroll:true});}} style={{display:"block",width:"100%",marginTop:12,padding:"13px 16px",border:0,borderRadius:12,background:"#5138bc",color:"#fff",fontSize:17,fontWeight:750,cursor:"pointer"}}>{responseLanguageName === "Hindi" ? "मुफ्त में शुरू करें" : responseLanguageName === "Hinglish" ? "Free try karo" : "Try free"} →</button>
+          {!user && <p style={{margin:"5px 0",fontSize:12,textAlign:"center"}}>{responseLanguageName === "Hindi" ? "शुरू करने के लिए लॉगिन ज़रूरी नहीं" : "No sign-in required to get started"}</p>}
+          <div style={{marginTop:10,padding:12,border:"1px solid #dbe2f1",borderRadius:12,background:"#f7f8ff",color:"#22243a"}}>
+            <strong style={{fontSize:12}}>{responseLanguageName === "Hindi" ? "फोटो समाधान का उदाहरण" : "Photo Solve · illustrative example"}</strong>
+            <div style={{display:"flex",flexWrap:"wrap",alignItems:"stretch",gap:8,marginTop:8}}>
+              <div style={{flex:"1 1 100px",padding:10,borderRadius:8,background:"#fff",border:"1px dashed #a9aed0"}}>
+                <small>📷 {responseLanguageName === "Hindi" ? "सवाल की फोटो" : "Sample question"}</small>
+                <div style={{fontWeight:700,fontSize:17,marginTop:6}}>2x + 5 = 15</div>
+              </div>
+              <div style={{flex:"2 1 150px",padding:10,borderRadius:8,background:"#fff",border:"1px solid #dbe2f1",fontSize:13,lineHeight:1.6}}>
+                <strong>{responseLanguageName === "Hindi" ? "चरण-दर-चरण हल" : "Step-by-step solution"}</strong>
+                <div>1. 2x = 15 − 5 = 10</div><div>2. x = 10 ÷ 2 = <strong>5</strong></div>
+              </div>
+            </div>
+          </div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:10,fontSize:12}}>
+            <strong>{responseLanguageName === "Hindi" ? "फ्री: ₹0 · 20 चैट/दिन" : "Free: ₹0 · 20 chats/day"}</strong>
+            {paymentPlans.filter(p=>p.configured && p.amount && p.validityDays).map(p=><span key={p.id}> · {p.name}: ₹{(Number(p.amount)/100).toFixed(0)} / {p.validityDays} days</span>)}
+            {!paymentPlans.some(p=>p.configured && p.amount && p.validityDays) && <span> · {responseLanguageName === "Hindi" ? "पेड प्लान की कीमत जल्द उपलब्ध होगी" : "Paid pricing not yet available"}</span>}
+          </div>
+          <p style={{fontSize:12,margin:"8px 0 0",lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT और बोर्ड के अनुसार अध्ययन में मदद। AI से गलती हो सकती है; उत्तर पुस्तक से जाँचें।" : "NCERT and board-aligned study support. AI can make mistakes; verify with your textbook."} <a href="/support?type=answer" style={{color:"#5138bc",fontWeight:700}}>{responseLanguageName === "Hindi" ? "गलत उत्तर रिपोर्ट करें" : "Report a wrong answer"}</a></p>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
           <label style={{display:"grid",gap:3,fontSize:12,minWidth:0}}>
@@ -1451,7 +1489,7 @@ export default function Home() {
                     {activeStudySource.chapter ? ` · ${activeStudySource.chapter}` : ""}
                   </div>
                 )}
-                {message.role === "assistant" ? <FormattedAnswer text={message.content} /> : <p>{message.content}</p>}
+                {message.role === "assistant" ? <><FormattedAnswer text={message.content} /><a href="/support?type=answer" style={{display:"inline-block",marginTop:8,fontSize:12,textDecoration:"underline"}}>{responseLanguageName === "Hindi" ? "गलत उत्तर रिपोर्ट करें" : "Report a wrong answer"}</a></> : <p>{message.content}</p>}
               </div>
             ))
           )}
@@ -1482,8 +1520,8 @@ export default function Home() {
           {examTool && <fieldset disabled={loading || photoPreparing} style={{border:"1px solid #dcd8ea",borderRadius:12,padding:12,margin:"0 0 10px",minWidth:0}}>
             <legend style={{fontWeight:700}}>{examTool === "copy" ? (responseLanguageName === "Hindi" ? "उत्तर पुस्तिका की जाँच" : "Handwritten answer check") : (responseLanguageName === "Hindi" ? "परीक्षा के लिए उत्तर" : "Board & marks-based answer")}</legend>
             <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
-              <label style={{display:"grid",gap:4,fontSize:12}}>{responseLanguageName === "Hindi" ? "कक्षा" : "Class"}<select value={examClass} onChange={e=>setExamClass(e.target.value)} style={{width:"100%",minWidth:0,padding:8}}>{SCHOOL_CLASSES.map(c=><option key={c}>{c}</option>)}</select></label>
-              <label style={{display:"grid",gap:4,fontSize:12}}>{responseLanguageName === "Hindi" ? "बोर्ड" : "Board"}<select value={examBoard} onChange={e=>setExamBoard(e.target.value)} style={{width:"100%",minWidth:0,padding:8}}>{SCHOOL_BOARDS.map(b=><option key={b}>{b}</option>)}</select></label>
+              <div style={{fontSize:12}}>{responseLanguageName === "Hindi" ? "कक्षा" : "Class"}: <strong>{examClass}</strong> <a href="#study-setup">{responseLanguageName === "Hindi" ? "बदलें" : "Change"}</a></div>
+              <div style={{fontSize:12}}>{responseLanguageName === "Hindi" ? "बोर्ड" : "Board"}: <strong>{examBoard}</strong> <a href="#study-setup">{responseLanguageName === "Hindi" ? "बदलें" : "Change"}</a></div>
               <label style={{display:"grid",gap:4,fontSize:12}}>{responseLanguageName === "Hindi" ? "विषय" : "Subject"}<select value={examSubject} onChange={e=>setExamSubject(e.target.value)} style={{width:"100%",minWidth:0,padding:8}}>{["Mathematics","Science","Physics","Chemistry","Biology","English","Hindi","Social Science","History","Geography","Economics","Political Science","Accountancy","Business Studies","Other"].map(sub=><option key={sub}>{sub}</option>)}</select></label>
               <label style={{display:"grid",gap:4,fontSize:12}}>{responseLanguageName === "Hindi" ? "अधिकतम अंक" : "Maximum marks"}<select value={examMarks} onChange={e=>setExamMarks(e.target.value)} style={{width:"100%",minWidth:0,padding:8}}>{["1","2","3","4","5","6","8","10"].map(m=><option key={m} value={m}>{m}</option>)}</select></label>
             </div>
@@ -1686,7 +1724,7 @@ export default function Home() {
         </div>
       </section>
 
-      <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>⚙️ Optional: Class, Board & Medium चुनें</summary>
+      <details style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}><summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "⚙️ परीक्षा स्तर और माध्यम (वैकल्पिक)" : "⚙️ Exam level & medium (optional)"}</summary>
       <section className="contextBar" aria-label="Student context">
         <div>
           <strong>{screenCopy?.context || "Study context"}</strong>
@@ -1716,33 +1754,6 @@ export default function Home() {
           <span>{screenCopy?.boardDesc || (isEnglish ? "Select your board, class and school medium" : "State board students ke liye board, class aur medium select karo")}</span>
         </div>
         <div className="boardPickerGrid">
-          <select
-            value={schoolBoard}
-            onChange={(e) => {
-              const board = e.target.value;
-              setSchoolBoard(board);
-
-            }}
-            aria-label="Select school board"
-          >
-            <option value="">{quickCopy?.board || "Select Board"}</option>
-            {SCHOOL_BOARDS.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select
-            value={schoolClass}
-            onChange={(e) => {
-              const value = e.target.value;
-              setSchoolClass(value);
-              const grade = Number(value.replace("Class ", ""));
-              if (grade >= 6 && grade <= 8) setStudentContext("Class 6–8");
-              else if (grade >= 9 && grade <= 10) setStudentContext("Class 9–10");
-              else if (grade >= 11 && grade <= 12) setStudentContext("Class 11–12");
-              else setStudentContext("General");
-            }}
-            aria-label="Select class"
-          >
-            {SCHOOL_CLASSES.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
           <select
             value={studyMedium}
             onChange={(e) => {
@@ -1775,10 +1786,7 @@ export default function Home() {
 
       {mode === "quiz" && (
         <>
-        {chapterTest && <div style={{display:"grid",gap:8,gridTemplateColumns:"repeat(2,minmax(0,1fr))",margin:"12px 0"}}>
-          <label style={{display:"grid",gap:4,fontSize:13}}>{responseLanguageName === "Hindi" ? "कक्षा" : "Class"}<select value={schoolClass} onChange={e=>setSchoolClass(e.target.value)} style={{padding:8,width:"100%",minWidth:0}}>{SCHOOL_CLASSES.map(c=><option key={c}>{c}</option>)}</select></label>
-          <label style={{display:"grid",gap:4,fontSize:13}}>{responseLanguageName === "Hindi" ? "बोर्ड" : "Board"}<select value={schoolBoard || "CBSE"} onChange={e=>setSchoolBoard(e.target.value)} style={{padding:8,width:"100%",minWidth:0}}>{SCHOOL_BOARDS.map(b=><option key={b}>{b}</option>)}</select></label>
-        </div>}
+        {chapterTest && <p style={{fontSize:13,margin:"12px 0"}}>{schoolClass} · {schoolBoard || "CBSE"} · <a href="#study-setup">{responseLanguageName === "Hindi" ? "कक्षा/बोर्ड बदलें" : "Change class/board"}</a></p>}
         <AdaptiveQuizCard
           key={studyScope+":"+(chapterTest ? "chapter:"+schoolClass+":"+schoolBoard+":"+language : "adaptive")}
           studyScope={studyScope}
