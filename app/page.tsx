@@ -194,6 +194,8 @@ const LANGUAGE_STORAGE_KEY = "genz-response-language-v2";
 
 export default function Home() {
   const [language, setLanguage] = useState("English");
+  const [moreLanguagesOpen, setMoreLanguagesOpen] = useState(false);
+  const primaryLanguages = ["हिन्दी — Hindi", "Hinglish", "English"];
   const [studentContext, setStudentContext] = useState<StudyContext>("General");
   const [schoolBoard, setSchoolBoard] = useState("");
   const [schoolClass, setSchoolClass] = useState("Class 10");
@@ -1326,19 +1328,12 @@ export default function Home() {
         <div className="topActions">
           <label className="languageControl">
             <span>{homeCopy.language}</span>
-            <select
-              className="language"
-              value={language}
-              onChange={(e) => changeLanguageAndReload(e.target.value)}
-              aria-label="Select study language"
-            >
-              {["हिन्दी — Hindi", "Hinglish", "English"].map(item => <option key={item} value={item}>{item}</option>)}
-              <optgroup label={responseLanguageName === "Hindi" ? "और भाषाएँ" : responseLanguageName === "Hinglish" ? "Aur bhashayein" : "More languages"}>
-                {LANGUAGES.filter(item => !["हिन्दी — Hindi", "Hinglish", "English"].includes(item)).map(item => <option key={item} value={item}>{item}</option>)}
-              </optgroup>
+            <select className="language" value={moreLanguagesOpen ? "__more" : language} aria-label="Select study language" onChange={e=>{if(e.target.value==="__more"){setMoreLanguagesOpen(true);}else{setMoreLanguagesOpen(false);changeLanguageAndReload(e.target.value);}}}>
+              {primaryLanguages.map(item=><option key={item} value={item}>{item}</option>)}
+              {!primaryLanguages.includes(language) && <option value={language}>{language}</option>}
+              <option value="__more">{responseLanguageName === "Hindi" ? "और भाषाएँ…" : responseLanguageName === "Hinglish" ? "Aur bhashayein…" : "More languages…"}</option>
             </select>
           </label>
-
           {user ? (
             <>
               <button className="ghostButton" onClick={() => setHistoryOpen((value) => !value)}>{homeCopy.history}</button>
@@ -1353,6 +1348,13 @@ export default function Home() {
           )}
         </div>
       </header>
+      {moreLanguagesOpen && <div style={{display:"flex",alignItems:"center",gap:8,margin:"8px 0"}}>
+        <select aria-label="Choose another language" value={primaryLanguages.includes(language) ? "" : language} onChange={e=>{if(e.target.value){changeLanguageAndReload(e.target.value);setMoreLanguagesOpen(false);}}} style={{flex:1,minWidth:0,padding:10,borderRadius:10,fontSize:16}}>
+          <option value="" disabled>{responseLanguageName === "Hindi" ? "भाषा चुनें" : "Choose a language"}</option>
+          {LANGUAGES.filter(item=>!primaryLanguages.includes(item)).map(item=><option key={item} value={item}>{item}</option>)}
+        </select>
+        <button type="button" className="ghostButton" onClick={()=>setMoreLanguagesOpen(false)} aria-label="Close language list">✕</button>
+      </div>}
 
       {authOpen && (
         <form className="authPanel authPanelExpanded authPanelSimple" onSubmit={submitLogin}>
@@ -1423,20 +1425,18 @@ export default function Home() {
         <div>
           <h2 style={{fontSize:"clamp(23px,5.8vw,34px)",lineHeight:1.2,margin:"0 0 6px",letterSpacing:"-0.02em"}}>{responseLanguageName === "Hindi" ? "अपनी भाषा में पढ़ो। फोटो खींचो, AI समझाएगा।" : responseLanguageName === "Hinglish" ? "Apni bhasha mein padho. Photo khincho, AI samjhayega." : responseLanguageName === "Tamil" ? "உங்கள் மொழியில் படியுங்கள். படம் எடுத்தால் AI விளக்கும்." : responseLanguageName === "Marathi" ? "आपल्या भाषेत शिका. फोटो काढा, AI समजावेल." : responseLanguageName === "Bengali" ? "নিজের ভাষায় পড়ো। ছবি তোলো, AI বুঝিয়ে দেবে।" : responseLanguageName === "Gujarati" ? "તમારી ભાષામાં ભણો. ફોટો લો, AI સમજાવશે." : "Study in your language. Snap a question, let AI explain."}</h2>
           <p style={{fontSize:13,margin:0,lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT • CBSE और राज्य बोर्ड • कक्षा 1–12 • अपनी भाषा में सीखें" : "NCERT • CBSE & State Boards • Classes 1–12"}</p>
-          <p style={{fontSize:12,margin:"3px 0 0",lineHeight:1.45}}>{screenCopy?.free || homeCopy.free}</p>
+
           <button type="button" onClick={()=>{document.getElementById("study-workspace")?.scrollIntoView({behavior:"smooth",block:"start"});document.querySelector<HTMLTextAreaElement>("#chat-composer textarea")?.focus({preventScroll:true});}} style={{display:"block",width:"100%",marginTop:12,padding:"13px 16px",border:0,borderRadius:12,background:"#5138bc",color:"#fff",fontSize:17,fontWeight:750,cursor:"pointer"}}>{responseLanguageName === "Hindi" ? "मुफ्त में शुरू करें" : responseLanguageName === "Hinglish" ? "Free try karo" : "Try free"} →</button>
           {!user && <p style={{margin:"5px 0",fontSize:12,textAlign:"center"}}>{responseLanguageName === "Hindi" ? "शुरू करने के लिए लॉगिन ज़रूरी नहीं" : "No sign-in required to get started"}</p>}
-          <div style={{marginTop:10,padding:12,border:"1px solid #dbe2f1",borderRadius:12,background:"#f7f8ff",color:"#22243a"}}>
-            <strong style={{fontSize:12}}>{responseLanguageName === "Hindi" ? "फोटो समाधान का उदाहरण" : "Photo Solve · illustrative example"}</strong>
-            <div style={{display:"flex",flexWrap:"wrap",alignItems:"stretch",gap:8,marginTop:8}}>
-              <div style={{flex:"1 1 100px",padding:10,borderRadius:8,background:"#fff",border:"1px dashed #a9aed0"}}>
-                <small>📷 {responseLanguageName === "Hindi" ? "सवाल की फोटो" : "Sample question"}</small>
-                <div style={{fontWeight:700,fontSize:17,marginTop:6}}>2x + 5 = 15</div>
-              </div>
-              <div style={{flex:"2 1 150px",padding:10,borderRadius:8,background:"#fff",border:"1px solid #dbe2f1",fontSize:13,lineHeight:1.6}}>
-                <strong>{responseLanguageName === "Hindi" ? "चरण-दर-चरण हल" : "Step-by-step solution"}</strong>
-                <div>1. 2x = 15 − 5 = 10</div><div>2. x = 10 ÷ 2 = <strong>5</strong></div>
-              </div>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginTop:9,padding:8,border:"1px solid #dbe2f1",borderRadius:10,background:"#f7f8ff",color:"#22243a"}}>
+            <svg viewBox="0 0 160 76" role="img" aria-label="Sample image of equation 2x plus 5 equals 15" style={{width:110,flexShrink:0,borderRadius:5,background:"#fff"}}>
+              <rect width="160" height="76" fill="#fff"/><path d="M0 23H160 M0 47H160 M0 69H160" stroke="#e1e7f2"/><path d="M18 0V76" stroke="#f4b9b9"/>
+              <text x="30" y="19" fontSize="10" fill="#526079">Solve for x</text><text x="30" y="49" fontSize="19" fontWeight="600" fill="#223049">2x + 5 = 15</text>
+            </svg>
+            <div style={{flex:1,minWidth:0,fontSize:12,lineHeight:1.4}}>
+              <strong>{responseLanguageName === "Hindi" ? "फोटो से हल · उदाहरण" : "Photo Solve · sample"}</strong>
+              <div>2x = 10 → x = 5</div>
+              <button type="button" disabled={loading||photoPreparing||Boolean(input.trim()||photoDataUrl||pdfDataUrl||examTool)} onClick={async()=>{const canvas=document.createElement("canvas");canvas.width=640;canvas.height=300;const ctx=canvas.getContext("2d");if(!ctx)return;ctx.fillStyle="#ffffff";ctx.fillRect(0,0,640,300);ctx.fillStyle="#233049";ctx.font="30px sans-serif";ctx.fillText("Solve for x:",40,80);ctx.font="52px sans-serif";ctx.fillText("2x + 5 = 15",40,170);const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));if(!blob)return;await handlePhotoChange(new File([blob],"sample-equation.png",{type:"image/png"}));document.getElementById("chat-composer")?.scrollIntoView({behavior:"smooth",block:"start"});}} style={{marginTop:4,border:0,background:"none",padding:0,color:"#5138bc",fontWeight:700,cursor:"pointer",textAlign:"left"}}>{responseLanguageName === "Hindi" ? "इस फोटो को आज़माएँ" : "Try this sample photo"} →</button>
             </div>
           </div>
           <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:10,fontSize:12}}>
@@ -1444,7 +1444,7 @@ export default function Home() {
             {paymentPlans.filter(p=>p.configured && p.amount && p.validityDays).map(p=><span key={p.id}> · {p.name}: ₹{(Number(p.amount)/100).toFixed(0)} / {p.validityDays} days</span>)}
             {!paymentPlans.some(p=>p.configured && p.amount && p.validityDays) && <span> · {responseLanguageName === "Hindi" ? "पेड प्लान की कीमत जल्द उपलब्ध होगी" : "Paid pricing not yet available"}</span>}
           </div>
-          <p style={{fontSize:12,margin:"8px 0 0",lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT और बोर्ड के अनुसार अध्ययन में मदद। AI से गलती हो सकती है; उत्तर पुस्तक से जाँचें।" : "NCERT and board-aligned study support. AI can make mistakes; verify with your textbook."} <a href="/support?type=answer" style={{color:"#5138bc",fontWeight:700}}>{responseLanguageName === "Hindi" ? "गलत उत्तर रिपोर्ट करें" : "Report a wrong answer"}</a></p>
+
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
           <label style={{display:"grid",gap:3,fontSize:12,minWidth:0}}>
@@ -1472,12 +1472,6 @@ export default function Home() {
             <div className="empty" style={{padding:"4px 2px 6px"}}>
               <h3 style={{margin:"4px 0",fontSize:17}}>{responseLanguageName === "Hindi" ? "आज क्या पढ़ना है?" : responseLanguageName === "Hinglish" ? "Aaj kya padhna hai?" : (screenCopy?.welcome || "What would you like to study?")}</h3>
               <p style={{fontSize:12,margin:"0 0 10px"}}>{responseLanguageName === "Hindi" ? "सवाल लिखें या किसी विकल्प से शुरुआत करें।" : "Type a question or choose a tool below."}</p>
-              <div className="quickGrid" style={{gridTemplateColumns:"1fr 1fr",gap:7}}>
-                <button type="button" disabled={loading||photoPreparing||Boolean(input.trim()||photoDataUrl||pdfDataUrl||examTool)} onClick={startSampleExam} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>📚 {responseLanguageName === "Hindi" ? "5 अंक का परीक्षा उत्तर" : "5-mark exam answer"}</button>
-                <button type="button" disabled={loading||photoPreparing||Boolean(input.trim()||photoDataUrl||pdfDataUrl||examTool)} onClick={()=>cameraInputRef.current?.click()} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>📸 {responseLanguageName === "Hindi" ? "फोटो से सवाल हल करें" : "Snap a question"}</button>
-                <button type="button" disabled={loading||photoPreparing} onClick={openChapterTest} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>🎯 {responseLanguageName === "Hindi" ? "10 सवालों का टेस्ट" : "10-question test"}</button>
-                <button type="button" onClick={()=>openStudySection("revision-sheet-tools")} style={{padding:10,fontSize:13,fontWeight:600,lineHeight:1.4}}>⚡ {responseLanguageName === "Hindi" ? "5 मिनट रिवीजन" : "5-minute revision"}</button>
-              </div>
             </div>
           ) : (
             messages.map((message, index) => (
@@ -1511,12 +1505,6 @@ export default function Home() {
         )}
 
         <form id="chat-composer" className="composer" onSubmit={sendMessage}>
-          <div className="comingRow" aria-label="Exam study tools">
-            <button type="button" className="uploadLabel" onClick={()=>{const details=document.getElementById("revision-sheet-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>⚡ {responseLanguageName === "Hindi" ? "5 मिनट रिवीजन" : "5-Min Revision"}</button>
-            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "copy"} onClick={() => selectExamTool("copy")}>📝 {responseLanguageName === "Hindi" ? "कॉपी जाँच" : "Copy Check"}</button>
-            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={()=>{setChapterTest(true);setMode("quiz");const details=document.getElementById("quiz-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>🎯 {responseLanguageName === "Hindi" ? "अध्याय टेस्ट" : "Chapter Test"}</button>
-            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "answer"} onClick={() => selectExamTool("answer")}>📚 {responseLanguageName === "Hindi" ? "अंक के अनुसार उत्तर" : "Exam Answer"}</button>
-          </div>
           {examTool && <fieldset disabled={loading || photoPreparing} style={{border:"1px solid #dcd8ea",borderRadius:12,padding:12,margin:"0 0 10px",minWidth:0}}>
             <legend style={{fontWeight:700}}>{examTool === "copy" ? (responseLanguageName === "Hindi" ? "उत्तर पुस्तिका की जाँच" : "Handwritten answer check") : (responseLanguageName === "Hindi" ? "परीक्षा के लिए उत्तर" : "Board & marks-based answer")}</legend>
             <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
@@ -1552,6 +1540,17 @@ export default function Home() {
 
           {photoPreparing && <p role="status" aria-live="polite">{responseLanguageName === "Hindi" ? "फोटो तैयार हो रही है…" : "Preparing photo…"}</p>}
           {photoDataUrl && <p role="status">{responseLanguageName === "Hindi" ? "फोटो तैयार है। हल पाने के लिए भेजें (➤)।" : "Photo ready. Tap Send (➤) to solve."}</p>}
+          <div className="inputRow">
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={examTool ? (responseLanguageName === "Hindi" ? "मूल परीक्षा प्रश्न यहाँ लिखें…" : "Enter the original exam question…") : placeholder}
+              rows={2}
+            />
+            <button type="submit" disabled={loading || photoPreparing || (examTool ? !input.trim() || (examTool === "copy" && !photoDataUrl) : (!input.trim() && !photoDataUrl && !pdfDataUrl))}>
+              {loading ? "…" : "➤"}
+            </button>
+          </div>
           <div className="comingRow">
             <button type="button" className="uploadLabel" disabled={loading || photoPreparing || examTool === "answer"} onClick={() => galleryInputRef.current?.click()}>🖼️ {responseLanguageName === "Hindi" ? "गैलरी / स्क्रीनशॉट" : "Photo Solve / Gallery"}</button>
             <input
@@ -1586,20 +1585,16 @@ export default function Home() {
             {user ? <span>☁️ {composerUi.historyOn}</span> : <span>👤 {composerUi.guestMode}</span>}
           </div>
 
-          <div className="inputRow">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={examTool ? (responseLanguageName === "Hindi" ? "मूल परीक्षा प्रश्न यहाँ लिखें…" : "Enter the original exam question…") : placeholder}
-              rows={2}
-            />
-            <button type="submit" disabled={loading || photoPreparing || (examTool ? !input.trim() || (examTool === "copy" && !photoDataUrl) : (!input.trim() && !photoDataUrl && !pdfDataUrl))}>
-              {loading ? "…" : "➤"}
-            </button>
+          <div className="comingRow" aria-label="Exam study tools">
+            <button type="button" className="uploadLabel" onClick={()=>{const details=document.getElementById("revision-sheet-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>⚡ {responseLanguageName === "Hindi" ? "5 मिनट रिवीजन" : "5-Min Revision"}</button>
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "copy"} onClick={() => selectExamTool("copy")}>📝 {responseLanguageName === "Hindi" ? "कॉपी जाँच" : "Copy Check"}</button>
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} onClick={()=>{setChapterTest(true);setMode("quiz");const details=document.getElementById("quiz-tools") as HTMLDetailsElement | null;if(details){details.open=true;requestAnimationFrame(()=>details.scrollIntoView({behavior:"smooth",block:"start"}));}}}>🎯 {responseLanguageName === "Hindi" ? "अध्याय टेस्ट" : "Chapter Test"}</button>
+            <button type="button" className="uploadLabel" disabled={loading || photoPreparing} aria-pressed={examTool === "answer"} onClick={() => selectExamTool("answer")}>📚 {responseLanguageName === "Hindi" ? "अंक के अनुसार उत्तर" : "Exam Answer"}</button>
           </div>
         </form>
       </section>
 
+      <p style={{fontSize:12,margin:"8px 0",lineHeight:1.5}}>{responseLanguageName === "Hindi" ? "NCERT और बोर्ड के अनुसार अध्ययन में मदद। AI से गलती हो सकती है; उत्तर पुस्तक से जाँचें।" : "NCERT and board-aligned study support. AI can make mistakes; verify with your textbook."} <a href="/support?type=answer" style={{color:"#5138bc",fontWeight:700}}>{responseLanguageName === "Hindi" ? "गलत उत्तर रिपोर्ट करें" : "Report a wrong answer"}</a></p>
       <details id="revision-sheet-tools" style={{margin:"12px 0",padding:"12px",border:"1px solid #dbe2f1",borderRadius:12}}>
         <summary style={{cursor:"pointer",fontWeight:700}}>{responseLanguageName === "Hindi" ? "⚡ 5 मिनट रिवीजन और सूत्र शीट" : "⚡ 5-Minute Revision & Formula Sheets"}</summary>
         <RevisionSheetCard key={schoolClass+":"+schoolBoard+":"+language} language={language} schoolClass={schoolClass} schoolBoard={schoolBoard} medium={studyMedium} signedIn={Boolean(user)} onQuotaUsed={()=>{if(user) void refreshQuota();else recordGuestUsage("chat");}}/>
